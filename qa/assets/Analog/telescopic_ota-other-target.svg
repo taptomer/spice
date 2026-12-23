@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 510" width="1120" height="510">
+<rect width="1120" height="510" fill="#f9fbfe"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#18354e" font-size="18">
+<text x="36" y="38" font-size="25" font-weight="bold">TARGET    /    Cascaded OTA instances</text>
+<text x="36" y="68" fill="#426682">Original wiring guide for the QA wrapper · each block is an unchanged ALIGN cell</text>
+<path fill="none" stroke="#2f556d" stroke-width="3" d="M114 152H1006M114 205H1006"/>
+<g fill="#ebf6fc" stroke="#297389" stroke-width="2"><rect x="216" y="103" width="248" height="186" rx="7"/><rect x="656" y="103" width="248" height="186" rx="7"/></g>
+<path stroke="#2f556d" stroke-width="2.5" fill="none" d="M114 332H720V289M280 332V289M114 369H760V289M320 369V289M114 406H800V289M360 406V289M114 443H840V289M400 443V289"/>
+<path stroke="#f9fbfe" stroke-width="9" fill="none" d="M320 324v16M360 324v16M360 361v16M400 324v16M400 361v16M400 398v16"/>
+<path stroke="#2f556d" stroke-width="2.5" fill="none" d="M320 324v16M360 324v16M360 361v16M400 324v16M400 361v16M400 398v16"/>
+<g fill="#2f556d"><circle cx="280" cy="332" r="5"/><circle cx="320" cy="369" r="5"/><circle cx="360" cy="406" r="5"/><circle cx="400" cy="443" r="5"/></g>
+<g text-anchor="middle"><text x="340" y="134" font-weight="bold">XPRE</text><text x="780" y="134" font-weight="bold">XPOST</text>
+<text x="340" y="187">10 MOS</text><text x="780" y="187">10 MOS</text>
+<text x="560" y="143">MIDN</text><text x="560" y="196">MIDP</text></g>
+<g fill="#007463"><text x="48" y="159">VINN</text><text x="48" y="212">VINP</text><text x="1017" y="159">VOUTN</text><text x="1017" y="212">VOUTP</text>
+<text x="34" y="338">VBIASN</text><text x="34" y="375">VBIASP1</text><text x="34" y="412">VBIASP2</text><text x="34" y="449">ID</text></g>
+<g font-size="16"><text x="226" y="157">VINN</text><text x="226" y="210">VINP</text><text x="394" y="157">VOUTN</text><text x="394" y="210">VOUTP</text>
+<text x="666" y="157">VINN</text><text x="666" y="210">VINP</text><text x="834" y="157">VOUTN</text><text x="834" y="210">VOUTP</text></g>
+<text x="560" y="490" text-anchor="middle">Shared rails VDD and 0 omitted. Each amplifier has its own five internal nets.</text>
+</g></svg>
