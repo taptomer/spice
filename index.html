@@ -163,7 +163,13 @@ aside:has(#sourceModes:not([hidden])) #scopeLabel{display:none}
 #coneHint{padding:6px 16px;color:#365874;background:#f1f7fa;border-bottom:1px solid #d8e5eb;font-size:13px}
 #card{padding:16px;min-height:70px;max-height:20vh;overflow:auto;background:#122b40;color:#d6eef8;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 Consolas,monospace}
 #isolate{color:white;background:#00766e}
-#flatAll{color:#006257;background:#e4f7f2}
+#stage:focus-visible{outline:2px solid #007b70;outline-offset:-2px}
+#viewMenuLayer{position:fixed;inset:0;z-index:200;background:transparent}
+#viewMenu{position:fixed;padding:4px;background:white;border:1px solid #b9ccd7;border-radius:6px;box-shadow:0 5px 18px #16344829;width:min(180px,100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto}
+#viewMenu button{display:block;text-align:left;width:100%;border:0;border-radius:3px;padding:7px 11px;font:13px "Segoe UI",sans-serif}
+#viewMenu button:hover,#viewMenu button:focus{color:#005d55;background:#e4f5f2;outline:0}
+#viewMenu button:focus-visible{outline:2px solid #00786a;outline-offset:-2px}
+#viewMenu hr{border:0;border-top:1px solid #dbe5eb;margin:4px}
 #originText{max-height:58vh;overflow:auto;padding:15px;background:#12293b;color:white;line-height:1.7}#originText .here{background:#ffe5a0;color:#12293b}header button{padding:7px 10px}#wavePanel{background:white;margin-top:10px;border:1px solid #cfdee6;border-radius:13px;overflow:hidden;color:#17344c}
 #wavePanel button,#waveToggle{padding:6px 10px;font-size:13px}
 #waveToggle[aria-expanded=true]{background:#123751;color:#fff}
@@ -443,7 +449,7 @@ article:has(#lens:not([hidden])){min-height:670px}
 
 #pathSteps>small{display:block;margin-top:10px}#pathList small{white-space:normal;overflow-wrap:anywhere}
 
-body:not(.toolsOpen) :is(#reset,#digital,#fullDemo,#eight,#spefDemo,#waveToggle,#pathButton,#checkWires,#largeCheck,#lensBtn,#addDetail,#pathSelected){display:none!important}
+body:not(.toolsOpen) :is(#reset,#digital,#fullDemo,#eight,#spefDemo,#waveToggle,#pathButton,#checkWires,#largeCheck,#lensBtn,#addDetail,#pathSelected,#crumbs,#instances){display:none!important}
 body:not(.toolsOpen) #only{margin-left:auto}
 body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){cursor:pointer}
 #moreTools{font-size:13px;color:#406074}
@@ -451,7 +457,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 </style></head><body>
 <header><svg viewBox="0 0 36 36" width="36" height="36" style="color:white;background:#00766e;border-radius:10px"><path d="M6 18H11L14 11L21 25L24 18H30"/></svg><h1 title="Offline · No simulation">Spice Netlist Visualizer</h1><div class="row"><h2 id="title"></h2><small id="count"></small><button id="issues" hidden></button><button id="valueButton" hidden></button><button id="pathButton" title="Follow physical signal paths across the entire SPICE design">Trace paths</button><button id="checkWires" title="Review connectivity across the complete SPICE design">Checks</button>
 <button hidden id="libraryButton"></button><button id="waveToggle" aria-expanded="false">Waveforms</button><div id="find"><input type="search" id="query" placeholder="Find a part or net    /" aria-label="Find a part or net" autocomplete="off"><div id="results" hidden></div></div></div>
-<button class="push" id="moreTools" aria-expanded="false" aria-controls="reset digital fullDemo eight spefDemo waveToggle pathButton checkWires lensBtn">More tools</button><button id="reset">RC example</button><button id="digital">Half adder</button><button id="fullDemo">Full adder</button><button id="eight">8-bit adder</button><button id="spefDemo">SPEF</button><button id="studioOpen" aria-expanded="false">Workspace</button><button id="edit">Edit / paste</button><button class="primary" id="openFile" title="Open SPICE, netlist includes or a SPEF file">Open file</button><input id="file" type="file" multiple hidden><button id="openIndex" title="Index a large single SPICE file and inspect connected neighborhoods">Index SPICE</button><input type="file" id="indexedFile" hidden><button id="openFolder">Open folder</button><input type="file" webkitdirectory multiple hidden id="folder"></header>
+<button class="push" id="moreTools" aria-expanded="false" aria-controls="reset digital fullDemo eight spefDemo waveToggle pathButton checkWires lensBtn crumbs instances">More tools</button><button id="reset">RC example</button><button id="digital">Half adder</button><button id="fullDemo">Full adder</button><button id="eight">8-bit adder</button><button id="spefDemo">SPEF</button><button id="studioOpen" aria-expanded="false">Workspace</button><button id="edit">Edit / paste</button><button class="primary" id="openFile" title="Open SPICE, netlist includes or a SPEF file">Open file</button><input id="file" type="file" multiple hidden><button id="openIndex" title="Index a large single SPICE file and inspect connected neighborhoods">Index SPICE</button><input type="file" id="indexedFile" hidden><button id="openFolder">Open folder</button><input type="file" webkitdirectory multiple hidden id="folder"></header>
 <main>
 <div hidden id="largeBar">
 <div class="indexRow"><button id="largeOverview" title="See all indexed devices and cross-range links">Overview</button><div id="indexStrip"></div><button id="largeBack">← Back</button><div id="indexLookup"><input type="search" id="largeFind" placeholder="Search entire design" aria-label="Search entire design" autocomplete="off"><div id="largeMatches" hidden></div></div><button class="primary" id="largeSearch">Find</button><button id="largeCheck">Check pins</button></div>
@@ -476,8 +482,8 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 <div id="sourceModes" hidden><button id="allSource" aria-controls="deckText" title="Original lines, including unused subcircuits">All source</button><button id="expandedSource" aria-controls="code" title="Trace resolved devices and nets in this scope">Expanded</button></div>
 <div id="deckText" hidden tabindex="0" aria-label="Complete SPICE source"></div>
 <div id="code"></div></aside>
-<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to select together.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
-<div id="paraBar" hidden></div><div id="stages" hidden></div><div id="hierarchy" hidden><button id="overviewBtn">All blocks</button><select aria-label="Block" id="blocks"></select><small id="route"></small><span id="paging"><button id="backPage">‹</button><small id="range"></small><button id="forwardPage">›</button></span></div><div id="summary" hidden></div><div id="logicBar" hidden></div><div id="traceBar" aria-live="polite" hidden></div><div id="markTray" hidden><div id="markList"></div><button id="markTogether">Fit marks</button><button id="markRows" aria-pressed="false">Marked lines</button><button id="marksClear">Clear colors</button></div><div id="desk"><div id="stage"><div id="overview" hidden></div><canvas id="plane" hidden></canvas><svg id="drawing" aria-label="Circuit schematic"></svg><svg id="map" aria-label="Click to navigate circuit overview"></svg></div>
+<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to select together.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
+<div id="paraBar" hidden></div><div id="stages" hidden></div><div id="hierarchy" hidden><button id="overviewBtn">All blocks</button><select aria-label="Block" id="blocks"></select><small id="route"></small><span id="paging"><button id="backPage">‹</button><small id="range"></small><button id="forwardPage">›</button></span></div><div id="summary" hidden></div><div id="logicBar" hidden></div><div id="traceBar" aria-live="polite" hidden></div><div id="markTray" hidden><div id="markList"></div><button id="markTogether">Fit marks</button><button id="markRows" aria-pressed="false">Marked lines</button><button id="marksClear">Clear colors</button></div><div id="desk"><div id="stage" tabindex="0" aria-haspopup="menu" aria-controls="viewMenu" aria-keyshortcuts="Shift+F10" aria-label="Schematic view"><div id="overview" hidden></div><canvas id="plane" hidden></canvas><svg id="drawing" aria-label="Circuit schematic"></svg><svg id="map" aria-label="Click to navigate circuit overview"></svg></div>
 <div id="lens" hidden role="region" aria-label="Linked detail schematic">
 <div id="lensBar"><b>Detail</b><small id="lensSize"></small><button class="push" id="lensUndo" title="Undo last addition and restore zoom">Undo</button><button id="lensFit">Fit</button><button id="lensClear">Clear</button><button id="lensClose" aria-label="Close detail" title="Close detail · keep this selection">×</button></div>
 <div id="lensSpace"><canvas id="lensCanvas" aria-label="Linked detail drawing. Click a device or wire to locate it. Drag to pan, scroll to zoom."></canvas>
@@ -497,6 +503,16 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 </div>
 
 <footer><span>Matching net labels connect. Dots mark junctions. Blue arrows jump to another group.</span><span>Drag to pan · Scroll to zoom · Esc to clear</span></footer></main>
+<div id="viewMenuLayer" hidden>
+ <div id="viewMenu" role="menu" aria-label="Schematic actions">
+  <button role="menuitem" tabindex="-1" id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button>
+  <button role="menuitemcheckbox" tabindex="-1" id="showBulk" aria-checked="false" hidden title="Toggle conventional MOS body ties. All pins remain in source and device details.">Show bulk</button>
+  <button role="menuitem" tabindex="-1" data-action="expand">Show source</button>
+  <hr role="separator">
+  <button role="menuitem" tabindex="-1" data-action="fit">Fit</button>
+  <button role="menuitem" tabindex="-1" data-action="focus">Focus</button>
+ </div>
+</div>
 <dialog><h2>Edit netlist</h2><p>SPICE or distributed RC SPEF. SPICE · Full drawings up to 15,000 parts and 2 MiB. Larger single-file SPICE designs open as a searchable index with local drawings. No indexed includes or parameterized subcircuits. Use R, C, L, V, I, D, Q, M, J, E, G, F, H or B. Models and values are labels only. SKY130 1.8 V MOS instances supported. Nested local subcircuits with positional ports are supported. No SPICE simulation, parameter evaluation or automatic external access. Open files together or choose a folder for local includes and named .lib sections. Logic gates recognizes static CMOS inverters and two-input NAND and NOR gates with explicit body ties and known supplies. Input buttons evaluate Boolean states only. Use * @stage followed by a name before each functional group. Reference uses supplied coordinates. Automatic calculates its own placement.</p><textarea aria-label="Netlist editor" spellcheck="false"></textarea><div id="messages" role="alert"></div><div class="actions"><button id="cancel">Cancel</button><button class="primary push" id="apply">Draw circuit</button></div></dialog><dialog id="markBox"><h2 id="tintLabel"></h2><div id="markPalette"></div><p>Colors stay with this design until you remove them or open another circuit. Dashed chips are outside the current scope. Click a chip name to return.</p><div class="actions"><button id="tintClose">Close</button></div></dialog><dialog id="indexWait"><h2>Indexing SPICE connectivity</h2><p id="indexFilename"></p><progress aria-label="Reading devices"></progress><p>Building the full terminal index. The first view will show a local circuit.</p><div id="topChoices" hidden><label for="indexRoot">Multiple top circuits found. Select a definition to expand.</label><p><select id="indexRoot" style="max-width:100%;padding:8px"></select> <button class="primary" id="indexGo">Open circuit</button></p></div><button id="cancelIndex">Cancel</button></dialog>
 <dialog id="indexMap"><div class="actions"><b id="indexSpan"></b><button class="push" id="indexParent">Up one level</button><button id="mapClose">Close</button></div><p id="indexMapNote"></p><div id="indexBlocks"></div><div class="actions"><b id="binName"></b><select id="binDevices" aria-label="Device in selected range"></select><button id="indexZoom" class="push">Subdivide</button><button id="indexJump" class="primary">Open here</button></div></dialog>
 
@@ -1128,6 +1144,24 @@ function railSide(n){
  if(/^(?:[AD]?V(?:CC|DD)|V(?:CC|DD)[AD]|VPWR)\d*!?$/.test(n))return -1
  return 0
 }
+// Schematic marks describe conventional rail roles, never electrical aliases.
+// Even when an isolated fragment sees just one rail, keep the names needed
+// to distinguish it from the other domains in its enclosing schematic.
+function railSymbols(scope){
+ const counts=new Map()
+ for(const n of scope.keys()){
+   const dir=railSide(n)
+   if(dir)counts.set(dir,(counts.get(dir)||0)+1)
+ }
+ return n=>{
+   const dir=railSide(n)
+   const earth=n==='0'||dir===1&&n.includes('GND')
+   const low=dir===1&&n.includes('VSS')
+   const named=counts.get(dir)!==1||!/^(?:0|(?:GND|VSS|VDD|VCC)!?)$/.test(n)
+   const d=earth?'M-11 0H11M-7 5H7M-3 10H3':low?'M-11 0H11L0 11Z':'M-11 0H11'
+   return {d,named,depth:earth?10:low?11:0}
+ }
+}
 // Only infer boundary pins. A nested private node is not a top-level port.
 // Prefer explicit directions over conventions and gate-only fan-in.
 function circuitPorts(wires,tree,src){
@@ -1456,7 +1490,10 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  // wire, including body ties, numbered supply domains and independent returns.
  if(N<=120){
    const dcPorts=new Set(ps.filter(p=>p.t==='V'&&railSide(p.id)&&p.n[1]==='0'&&/^DC\s+[-+.\d]/i.test(p.v)).map(p=>p.n[0]))
-   for(const w of wires.values())if(w.n.length<=8&&(railSide(w.n)||dcPorts.has(w.n)))w.flags=[]
+   const symbol=railSymbols(scopeNets||wires)
+   for(const w of wires.values())if(w.n.length<=8&&(railSide(w.n)||dcPorts.has(w.n))){
+     w.flags=[];w.symbol=symbol(w.n)
+   }
    const ladder=!filterPins&&![...wires.values()].some(w=>w.more)&&passiveChain(cells,wires,positions)
    if(ladder)return ladder
  }
@@ -1508,8 +1545,11 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  for(const c of cells)if(c.p.t==='M'&&c.pins[3]?.wire.flags){
    const bulk=c.pins[3],dir=railSide(bulk.wire.n)
    bulk.implicit=dir!==0&&(c.p.mos==='P'?dir===-1:c.p.mos==='N'&&dir===1)&&
-     (c.p.n[0]===bulk.wire.n||c.p.n[2]===bulk.wire.n||domains.filter(w=>railSide(w.n)===dir).length===1)
+     (c.p.n[0]===bulk.wire.n||c.p.n[2]===bulk.wire.n||!bulk.wire.symbol.named)
  }
+ // A continuation reached through a hidden body alone still needs a
+ // visible connection, including the short lead inside the device.
+ if(!filterPins)for(const w of domains)if(w.more&&w.pins.every(t=>t.implicit))w.pins[0].implicit=false
  const hasBulk=cells.some(c=>c.pins[3]?.implicit)
  const denseMOS=N>=12&&N<=48&&cells.every(c=>c.p.mos&&!c.p.members)
  const spread=denseMOS&&stacks?.ordered
@@ -1628,17 +1668,13 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
        w.flags.push({x,y,dx,dy,implicit:t.implicit,width:dx?40:Math.max(40,w.n.length*8+9)})
      }
      if(w.more){
-       // One explicit expansion point per supply domain. If all of its
-       // local ties are implicit, keep the named continuation visible.
+       // Branch from the stem, leaving the mark and its caption intact.
+       // Side taps turn back inside the cell, away from the routing channel.
        const f=w.flags.find(f=>!f.dx)||w.flags.find(f=>!f.implicit)||w.flags[0]
-       // Side flags sit close to the vertical routing channel. Continue
-       // outward in the rail direction instead of crossing that channel.
-       const dir=f.dx||1
-       const y=f.y+f.dy*(f.dx?(w.n==='0'?10:25):(w.n==='0'?0:10))
-       const x=f.x+(f.dx?0:w.n==='0'?11:f.width/2)
-       w.end={dir,x:f.dx?x:x+23,y:f.dx?y+f.dy*17:y,rail:true,bodyOnly:!!f.implicit}
-       f.implicit=false
-       line(x,y,w.end.x,w.end.y)
+       const dir=f.dx?-f.dx:f.x<w.pins[w.flags.indexOf(f)].c.x?-1:1
+       const y=f.y-f.dy*8,x=f.x+dir*(f.dx?26:34)
+       w.end={dir,x,y:f.dx?f.y+f.dy*24:y,rail:true}
+       line(f.x,y,x,y);line(x,y,x,w.end.y);w.dots.push([f.x,y])
      }
      continue
    }
@@ -1871,14 +1907,11 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
 
 
 const plane=document.querySelector('#plane')
-const bulkButton=document.createElement('button')
-bulkButton.id='showBulk';bulkButton.hidden=true;bulkButton.textContent='Show bulk'
-bulkButton.title='Show conventional MOS body ties. All pins remain in source and device details.'
-document.querySelector('#flatAll').after(bulkButton)
+const bulkButton=document.querySelector('#showBulk')
 let showBody=false
 bulkButton.onclick=()=>{
  showBody=!showBody;bulkButton.textContent=showBody?'Hide bulk':'Show bulk'
- bulkButton.setAttribute('aria-pressed',String(showBody));fit()
+ bulkButton.setAttribute('aria-checked',String(showBody));fit()
 }
 let paintFrame=0
 function schedulePaint(){
@@ -1939,17 +1972,9 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
      if(implicit&&!showBody)continue
      if(x<l-50||x>right+50||y<t-24||y>bottom+24)continue
      g.save();g.translate(x,y);g.strokeStyle=color;g.fillStyle=color;g.lineWidth=signal.has(w.n)||markedWire(w.n)?3:2
-     if(w.n==='0'){
-       g.stroke(new Path2D('M-11 0H11M-7 5H7M-3 10H3'))
-     }else{
-       if(reading&&!dx)g.scale(1.5,1.32)
-       g.translate(0,dy*10)
-       g.beginPath();path(-width/2,-dy*10,width/2,-dy*10);g.stroke()
-       label(w.n,0,reading?6:5,reading?18:15,'center',width-4)
-       if(railSide(w.n)){
-         g.beginPath();g.moveTo(-6,dy*10);g.lineTo(0,dy*15);g.lineTo(6,dy*10);g.fill()
-       }
-     }
+     const {d,named,depth}=w.symbol
+     g.stroke(new Path2D(d))
+     if(named)label(w.n,0,dy*(depth+8)+4,12,'center',width?width-4:36)
      g.restore()
    }
  }
@@ -2051,14 +2076,19 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
  }
 }
 function drawingState(){return {layout,svg,plane,cx,cy,z,group,compact,selected,reduction}}
+function railAt(layout,x,y){
+ if(!layout?.full||layout.cells.length>120)return
+ for(const w of layout.routes)if(w.flags)for(const f of w.flags){
+   if(f.implicit&&!showBody)continue
+   const {depth,named}=w.symbol,v=(y-f.y)*f.dy,u=Math.abs(x-f.x)
+   if(u<=14&&v>=-4&&v<=depth+4||named&&u<=(f.width||40)/2&&v>=depth&&v<=depth+16)return w.n
+ }
+}
 function hitPlane(e,{layout,svg,cx,cy,z}=drawingState()){
  const b=svg.getBoundingClientRect(),x=cx+(e.clientX-b.left-b.width/2)/z,y=cy+(e.clientY-b.top-b.height/2)/z
  for(const w of layout.routes)if(w.port&&Math.abs(y-w.port.y)<=14&&Math.abs(x-w.port.x+(w.role==='in'?56:-56))<=56)return ['net',w.n]
- for(const w of layout.routes)if(w.flags)for(const f of w.flags){
-   if(f.implicit&&!showBody)continue
-   const d=w.n==='0'?6:10
-   if(Math.abs(x-f.x)<=(w.n==='0'?13:f.width/2)&&Math.abs(y-f.y-d*f.dy)<=12)return ['net',w.n]
- }
+ const rail=railAt(layout,x,y)
+ if(rail)return ['net',rail]
  const radius=Math.min(65,Math.max(28,6/z))
  for(const c of layout.cells)if(Math.abs(c.x-x)<radius&&Math.abs(c.y-y)<radius)return ['part',c.p.id]
  let best=Math.min(38,Math.max(4,5/z)),match
@@ -2420,7 +2450,7 @@ function routedGates(columns,drive,tools){
 }
 // Integrate a gate-driven MOS switch with its series load. Accept only
 // one unbranched, rail-terminated path and a verified source/body tie.
-function switchLoad(r,{text,net,label,wire}){
+function switchLoad(r,{text,net,label,wire,mark}){
  const [g]=r.found,rest=r.banks.filter(b=>!b.gate)
  if(r.found.length!==1||g.inputs.length>2||rest.length<2||rest.length>5)return
  const q=rest.find(p=>p.t==='M'),side=railSide(q?.n[2])
@@ -2445,7 +2475,7 @@ function switchLoad(r,{text,net,label,wire}){
    place(p,x,y)
    parts.push('<g class="part" data-part="'+esc(p.id)+'" transform="translate('+x+' '+y+')"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><rect x="-30" y="-32" width="60" height="64" style="fill:transparent;stroke:none"/>'+shape+text(55,-5,p.id.slice(0,10),15)+text(55,15,p.v.split(/\s+/)[0].slice(0,10),13)+'</g>')
  }
- const flag=(n,x,y,dir)=>names.push(n==='0'?net(n,'<path d="M'+(x-13)+' '+y+'h26m-21 6h16m-12 6h8"/>'):label(n,x,y+dir*14))
+ const flag=(n,x,y)=>names.push(mark(n,x,y))
  const x=475,h=188+chain.length*106,y=side===1?h-82:82
  const symbol=gateSymbol(g,213,y,text)
  place(g,213,y);parts.push(symbol.html)
@@ -2460,7 +2490,7 @@ function switchLoad(r,{text,net,label,wire}){
  for(const [i,name] of [[0,'D'],[2,'S']])names.push(text(x-13,y+(i-1)*side*25+4,name,11))
  const sy=y+side*32
  pin(q,2,x,sy);pin(q,3,x,sy)
- line(q.n[2],x,sy,x,y+side*48);flag(q.n[2],x,y+side*48,side)
+ line(q.n[2],x,sy,x,y+side*48);flag(q.n[2],x,y+side*48)
  const drain=y-side*32,out=y-side*58
  pin(q,0,x,drain);line(q.n[0],x,out,x+125,out);names.push(label(q.n[0],x+163,out,1))
  names.push(net(q.n[0],'<circle cx="'+x+'" cy="'+out+'" r="5" style="fill:currentColor;stroke:none"/>'))
@@ -2474,12 +2504,12 @@ function switchLoad(r,{text,net,label,wire}){
    if(k)names.push(net(p.n[i],text(x-40,cy+side*53+5,p.n[i],14)))
    edge=cy-side*32
  }
- line(n,x,edge,x,edge-side*28);flag(n,x,edge-side*28,-side)
+ line(n,x,edge,x,edge-side*28);flag(n,x,edge-side*28)
  return {w:x+224,h,cells,positions,logic:true,pins,segments,dots,html:paths.join('')+parts.join('')+names.join('')}
 }
 // Recognize a pass pair, two complementary branches and two inverters by
 // connectivity. This only chooses placement. No storage semantics are assumed.
-function feedbackDrawing(r,{wire,text,net,label}){
+function feedbackDrawing(r,{wire,text,net,label,mark}){
  const rest=r.banks.filter(p=>!p.gate)
  if(rest.length!==8||r.found.length!==2||r.found.some(g=>g.family!=='INV')||
     rest.some(p=>p.t!=='M'||!p.mos||railSide(p.n[3])!==(p.mos==='P'?-1:1)))return
@@ -2532,8 +2562,7 @@ function feedbackDrawing(r,{wire,text,net,label}){
    }
    function power(n,x,y,dy){
      segments.push([n,x,y,x,y+dy*23])
-     paths.push(wire(n,'M'+x+' '+y+'v'+dy*23+(dy<0?'m-14 0h28':'m-12 0h24l-12 13Z')))
-     name(n,x,y+(dy<0?-32:56))
+     paths.push(wire(n,'M'+x+' '+y+'v'+dy*23),mark(n,x,y+dy*23))
    }
    inv(clk,210,94);inv(ff,730,360)
    mos(ip,210,265,v,db);mos(inn,210,455,db,gnd)
@@ -2566,7 +2595,7 @@ function feedbackDrawing(r,{wire,text,net,label}){
 
 
 // Route capacitors directly at the input or output tap of a linear gate chain.
-function loadedChain(columns,r,{wire,text,net,label}){
+function loadedChain(columns,r,{wire,text,net,label,mark}){
  const rest=r.banks.filter(b=>!b.gate)
  if(!rest.length||columns.some((a,i)=>a.length!==1||a[0].inputs.length>(i?1:2))||rest.some(p=>p.t!=='C'))return
  const gates=columns.flat(),signals=[...gates[0].inputs,...gates.map(g=>g.output)]
@@ -2590,8 +2619,17 @@ function loadedChain(columns,r,{wire,text,net,label}){
    const a=p.n.indexOf(n)
    pins.push([p.id,a,n,x,cy-v*32],[p.id,1-a,rail,x,cy+v*32])
    art.push(net(n,'<circle cx="'+x+'" cy="'+py+'" r="4.5" style="fill:currentColor;stroke:none"/>'))
-   paths.push(wire(rail,'M'+x+' '+(cy+v*32)+'V'+(cy+v*53)+'m-12 0h24'+(railSide(rail)>0?'l-12 12Z':'')))
-   art.push(net(rail,text(x+44,cy+v*53+5,rail,14)))
+   let u=x,end=cy+v*53
+   let d='M'+x+' '+(cy+v*32)+'V'+end
+   if(v!==railSide(rail)){
+     // Turn back outside the part so the mark stays upright. Keep one
+     // continuous path so the white crossing mask cannot erase its elbows.
+     u=x-48
+     segments.push([rail,x,end,u,end],[rail,u,end,u,end-v*18])
+     end-=v*18;d+='H'+u+'V'+end
+   }
+   paths.push(wire(rail,d))
+   art.push(mark(rail,u,end))
    art.push('<g class="part" data-part="'+esc(p.id)+'" transform="translate('+x+' '+cy+')"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><path d="'+passivePath.C+'"/>'+text(56,-4,p.id.slice(0,9),14)+text(56,15,p.v.slice(0,10),14)+'</g>')
  }
  gates.forEach((g,i)=>{
@@ -2727,7 +2765,13 @@ function logicLayout(r){
  const wire=(n,path)=>net(n,'<path d="'+path+'" style="stroke:white;stroke-width:10"/><path d="'+path+'"/><path d="'+path+'" style="stroke:transparent;stroke-width:14"/>')
  const label=(n,x,y,side=0)=>net(n,netLabel(n,x,y,side))
  if(banks.length!==found.length){
-   const tools={text,net,label,wire}
+   const symbol=railSymbols(nets)
+   const mark=(n,x,y)=>{
+     const {d,named,depth}=symbol(n)
+     const caption=named?text(0,railSide(n)*(depth+8)+4,n,12):''
+     return net(n,'<g transform="translate('+x+' '+y+')"><path d="'+d+'" style="fill:none"/><rect x="-14" y="-4" width="28" height="'+(depth+8)+'" style="fill:transparent;stroke:none"/>'+caption+'</g>')
+   }
+   const tools={text,net,label,wire,mark}
    const mix=loadedChain(columns,r,tools)||switchLoad(r,tools)||feedbackDrawing(r,tools)||mixedTracks(columns,r,tools)
    if(mix)return mix
  }
@@ -5980,7 +6024,7 @@ function coneList(){
  for(const w of L.boundaries||L.routes)if(w.end){
    const b=document.createElement('button')
    b.dataset.edge=w.n
-   b.title='Double-click to expand '+w.n+' · '+w.more+' more device'+(w.more===1?'':'s')+(w.end.bodyOnly?' · implicit bulk ties':'')
+   b.title='Double-click to expand '+w.n+' · '+w.more+' more device'+(w.more===1?'':'s')
    if(w.end.stub)b.title='Double-click to show '+w.n+(w.more?' · '+w.more+' more devices':'')
    b.setAttribute('aria-label',w.end.stub?'Show '+w.n:'Expand '+w.n+' by '+w.more+' devices')
    b.onclick=e=>{
@@ -7074,11 +7118,26 @@ $('#desk').addEventListener('click',e=>{
  else if(kind==='part')diveComponent(key)
  else if(kind==='net'&&nets.has(key))isolate(key)
 },true)
+// Canvas marks retain the exact same hover identity as SVG nets.
+for(const [surface,get] of [[svg,drawingState],[paper,()=>fragment],[lensPaper,()=>lensState]]){
+ const host=surface===svg?surface.parentElement:surface
+ const clear=()=>host.removeAttribute('title')
+ surface.addEventListener('pointerleave',clear)
+ surface.addEventListener('pointerdown',clear)
+ surface.addEventListener('pointermove',e=>{
+   const state=get()
+   if(e.buttons||!state?.layout?.full||state.layout.cells.length>120)return clear()
+   const {cx,cy,z}=state,b=surface.getBoundingClientRect()
+   const n=railAt(state.layout,cx+(e.clientX-b.left-b.width/2)/z,cy+(e.clientY-b.top-b.height/2)/z)
+   if(!n)clear()
+   else if(host.title!==n)host.title=n
+ })
+}
 svg.onwheel=e=>{e.preventDefault();let r=svg.getBoundingClientRect();zoom(Math.exp(-Math.max(-300,Math.min(300,e.deltaY))*.002),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)}
-svg.onpointerdown=e=>{moved=false;drag=lensBegin(e)?null:[e.clientX,e.clientY,cx,cy]}
+svg.onpointerdown=e=>{if(e.button!==0)return;moved=false;drag=lensBegin(e)?null:[e.clientX,e.clientY,cx,cy]}
 svg.onpointermove=e=>{if(!drag)return;let [a,b,u,v]=drag;if(Math.hypot(a-e.clientX,b-e.clientY)>4){moved=true;svg.setPointerCapture(e.pointerId);cx=u+(a-e.clientX)/z;cy=v+(b-e.clientY)/z;draw()}}
 window.onpointerup=window.onpointercancel=()=>drag=null
-map.onpointerdown=e=>{map.setPointerCapture(e.pointerId);navigate(e)}
+map.onpointerdown=e=>{if(e.button!==0)return;map.setPointerCapture(e.pointerId);navigate(e)}
 map.onpointermove=e=>{if(map.hasPointerCapture(e.pointerId))navigate(e)}
 function navigate(e){const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(map.getScreenCTM().inverse());cx=pt.x;cy=pt.y;draw()}
 document.onclick=e=>{
@@ -7164,6 +7223,57 @@ $('#returnFlat').onclick=()=>{
  if(b.sel)select(b.sel.kind,b.sel.key,false,b.sel.keys)
  cx=b.x;cy=b.y;z=b.z;draw()
  code.scrollTop=b.scroll;code.scrollLeft=b.left
+}
+// Keep the secondary view commands local to the drawing. Dismissal must
+// consume Escape and outside clicks before they can clear the selection.
+{
+ const stage=$('#stage'),layer=$('#viewMenuLayer'),menu=$('#viewMenu')
+ const items=()=>Array.from(menu.querySelectorAll('button:enabled')).filter(b=>b.getClientRects().length)
+ function closeMenu(){
+  if(layer.hidden)return
+  layer.hidden=true
+  stage.focus({preventScroll:true})
+ }
+ function openMenu(x,y){
+  for(const action of menu.querySelectorAll('[data-action]')){
+   const button=$('#'+action.dataset.action)
+   action.textContent=button.textContent
+   action.disabled=button.disabled
+  }
+  layer.hidden=false
+  menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px'
+  menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px'
+  items()[0]?.focus({preventScroll:true})
+ }
+ stage.oncontextmenu=e=>{
+  e.preventDefault()
+  openMenu(e.clientX,e.clientY)
+ }
+ stage.onkeydown=e=>{
+  if(e.key!=='ContextMenu'&&!(e.shiftKey&&e.key==='F10'))return
+  e.preventDefault()
+  const r=stage.getBoundingClientRect()
+  openMenu(r.left+r.width/2,r.top+r.height/2)
+ }
+ // Chrome emits a second contextmenu on the focused item after the menu key.
+ layer.oncontextmenu=e=>{e.preventDefault();if(e.target===layer)closeMenu()}
+ layer.onclick=e=>{
+  const button=e.target.closest('button')
+  if(!button&&e.target!==layer)return
+  closeMenu()
+  if(button?.dataset.action)$('#'+button.dataset.action).click()
+ }
+ layer.onkeydown=e=>{
+  e.stopPropagation()
+  if(e.key==='Tab'||e.key==='Escape'){e.preventDefault();closeMenu();return}
+  const list=items(),i=list.indexOf(document.activeElement)
+  const next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:list.length-1}[e.key]
+  if(next===undefined)return
+  e.preventDefault()
+  list[(next+list.length)%list.length].focus()
+ }
+ window.addEventListener('resize',closeMenu)
+ window.addEventListener('blur',closeMenu)
 }
 $('#flatAll').onclick=()=>{
  const picked=physicalKeys(selected),net=picked.at(-1)||traceTarget
