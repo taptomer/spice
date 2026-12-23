@@ -242,7 +242,7 @@ body.waves #waveRead>div span{white-space:pre;font-size:12px}
 #drawing .net.kept,#drawing .part.kept{color:var(--tint)}
 #drawing .net.kept:not(.driving,.possible) :is(path,line,polyline):not([style]),#drawing .part.kept:not(.driving,.possible) :is(path,line,polyline):not([style]){stroke:var(--tint);stroke-width:3.7}
 #drawing .net.kept:not(.driving,.possible) rect{fill:var(--tint);stroke:var(--tint)}
-#drawing .net.kept:not(.driving,.possible) text{fill:white}
+#drawing .net.kept:not(.driving,.possible) text{fill:var(--tint)}
 #drawing .part.kept text{fill:var(--tint)}
 #drawing .part.kept .logicBody{stroke:var(--tint);fill:color-mix(in srgb,var(--glow),white 55%)}
 #drawing .kept:is(.driving,.possible,.probeWire){filter:drop-shadow(0 0 3px var(--tint))}
@@ -613,6 +613,15 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 body.studioActive{padding-bottom:var(--studioHeight)}
 @media(max-width:870px){#studio{height:auto;min-height:0;max-height:56dvh;overflow:auto}}
 @media(max-width:650px){#studioGrid{grid-template-columns:1fr;grid-template-rows:1fr 1fr;height:31vh}#studio nav strong{display:none}#studio{padding:5px}}
+/* Names follow the wire color during inspection. Keep the entire former label area clickable. */
+#drawing .net rect.netHit{opacity:0;pointer-events:all}
+#drawing .net text{fill:currentColor;font:500 16px "Segoe UI",sans-serif;paint-order:stroke;stroke:white;stroke-width:3px;stroke-linejoin:round}
+#drawing .net .ioPort{fill:white;stroke:currentColor;stroke-width:1.8;stroke-linecap:butt}
+#drawing .net:not(.high,.kept,.selected,.possible,.driving,.probeWire,:hover) text{fill:#233e56}
+#drawing .net:is(.selected,:hover,.kept,.driving,.possible) text{font-weight:700}
+#drawing .net:is(.selected,:hover,.kept,.driving,.possible) .ioPort{stroke-width:2.8}
+#drawing .net:is(.driving,.possible) .ioPort{stroke:var(--ink)}
+#drawing .net.probeWire .ioPort{stroke:#ae5b00}
 /* The side dock shares a single track. Keep inactive source rows laid out
    so selection and Back can restore the correct scroll offset. */
 body{height:100dvh;display:flex;flex-direction:column}
@@ -1931,8 +1940,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
      }else{
        if(reading&&!dx)g.scale(1.5,1.32)
        g.translate(0,dy*10)
-       g.beginPath();g.roundRect(-width/2,-10,width,20,3)
-       g.fillStyle='#eef6fc';g.fill();g.stroke();g.fillStyle=color
+       g.beginPath();path(-width/2,-dy*10,width/2,-dy*10);g.stroke()
        label(w.n,0,reading?6:5,reading?18:15,'center',width-4)
        if(railSide(w.n)){
          g.beginPath();g.moveTo(-6,dy*10);g.lineTo(0,dy*15);g.lineTo(6,dy*10);g.fill()
@@ -1943,13 +1951,17 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
  }
  for(const w of layout.routes)if(w.port){
    const input=w.role==='in',{x,y}=w.port
-   const color=markedWire(w.n)||(signal.has(w.n)?hot:input?'#00685f':'#364e90')
-   g.save();g.translate(input?x-112:x,y);g.fillStyle=color
-   g.fill(new Path2D('M0 -14 H98 L112 0 L98 14 H0 Z'))
-   const role=input?'IN':'OUT'
-   g.fillStyle='white'
-   if(!reading&&w.n!==role)label(role,6,4,12,'left',23)
-   label(w.n,reading||w.n===role?53:65,reading?8:5,reading?Math.min(26,fontAtFit(16)):16,'center',reading?90:68);g.restore()
+   const color=markedWire(w.n)||(signal.has(w.n)?hot:'#233e56')
+   const lit=signal.has(w.n)||wireColors.has(w.n)
+   g.save();g.translate(input?x-18:x,y);g.lineJoin='miter'
+   g.lineWidth=lit?3:1.9;g.strokeStyle=color;g.fillStyle='white'
+   const marker=new Path2D(portShape)
+   g.fill(marker);g.stroke(marker)
+   const size=reading?Math.min(26,fontAtFit(17)):17
+   g.font=(lit?'700 ':'500 ')+size+'px "Segoe UI",sans-serif'
+   g.fillStyle=color;g.textAlign=input?'right':'left'
+   g.fillText(netCaption(w.n,Math.floor(88/(size*.48))),input?-6:24,size*.34,88)
+   g.restore()
  }
  const ordered=active.size?[...layout.cells.filter(c=>!active.has(c.p.id)),...layout.cells.filter(c=>active.has(c.p.id))]:layout.cells
  for(const c of ordered){
@@ -2007,7 +2019,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
          if(pin.wire.flags||pin.wire.omitted)continue
          const n=pin.wire.n
          g.fillStyle=markedWire(n)||(signal.has(n)?hot:'#415f78')
-         const short=n.length>12?n.slice(0,5)+'…'+n.slice(-6):n
+         const short=netCaption(n,12)
          if(c.horizontal){label(short,pin.side*80,-11,13,'center',72);continue}
          if(reading){
            // In an overview put names on the actual pin leads. Keep
@@ -2355,7 +2367,7 @@ function routedGates(columns,drive,tools){
      for(const n of inputs){
        const a=taps.get(n),y=a[Math.round((a.length-1)*inputs.indexOf(n)/Math.max(1,inputs.length-1))][1]
        if(used.some(v=>Math.abs(v-y)<32))return
-       used.push(y);sources.get(n).y=y;names.push(label(n,56,y))
+       used.push(y);sources.get(n).y=y;names.push(label(n,56,y,-1))
      }
    }
    if(nets.length>5)return
@@ -2389,9 +2401,9 @@ function routedGates(columns,drive,tools){
      const start=g?x+gateEnd(g):x
      if(g)pins.push([g.id,g.inputs.length,n,start,y])
      if(i===stack.length-1){
-       segments.push([n,start,y,x+132,y]);names.push(label(n,x+170,y));w=x+226
+       segments.push([n,start,y,x+132,y]);names.push(label(n,x+170,y,1));w=x+226
      }else{
-       if(g&&uses.has(n))names.push(net(n,text(x+96,y-10,n.length<=8?n:n.slice(0,7)+'…',15)))
+       if(g&&uses.has(n))names.push(net(n,text(x+96,y-10,netCaption(n,8),15)))
        sources.set(n,{x:start,y})
      }
    }
@@ -2435,7 +2447,7 @@ function switchLoad(r,{text,net,label,wire}){
  place(g,213,y);parts.push(symbol.html)
  g.inputs.forEach((n,i)=>{
    const v=y+symbol.offsets[i],end=213+gateStart(g)
-   names.push(label(n,65,v));line(n,103,v,end,v);pin(g,i,end,v)
+   names.push(label(n,65,v,-1));line(n,103,v,end,v);pin(g,i,end,v)
  })
  const start=213+gateEnd(g)
  line(g.output,start,y,x-32,y);pin(g,g.inputs.length,start,y);pin(q,1,x-32,y)
@@ -2446,7 +2458,7 @@ function switchLoad(r,{text,net,label,wire}){
  pin(q,2,x,sy);pin(q,3,x,sy)
  line(q.n[2],x,sy,x,y+side*48);flag(q.n[2],x,y+side*48,side)
  const drain=y-side*32,out=y-side*58
- pin(q,0,x,drain);line(q.n[0],x,out,x+125,out);names.push(label(q.n[0],x+163,out))
+ pin(q,0,x,drain);line(q.n[0],x,out,x+125,out);names.push(label(q.n[0],x+163,out,1))
  names.push(net(q.n[0],'<circle cx="'+x+'" cy="'+out+'" r="5" style="fill:currentColor;stroke:none"/>'))
  dots.push([q.n[0],x,out])
  let edge=drain
@@ -2526,7 +2538,7 @@ function feedbackDrawing(r,{wire,text,net,label}){
    mos(fn,950,430,q,nn);mos(cn,950,550,nn,gnd)
    power(v,210,233,-1);power(gnd,210,487,1)
    power(v,950,138,-1);power(gnd,950,582,1)
-   labels.push(label(din,58,360),label(ck,58,94),label(q,1182,360),label(qb,1182,682))
+   labels.push(label(din,58,360,-1),label(ck,58,94,-1),label(q,1182,360,1),label(qb,1182,682,1))
    line(din,96,360,132,360);line(din,178,265,132,265,132,455,178,455);tap(din,132,360)
    line(db,210,297,210,423);line(db,210,360,360,360);tap(db,210,360);name(db,282,347)
    line(db,428,285,360,285,360,435,428,435);tap(db,360,360)
@@ -2585,12 +2597,12 @@ function loadedChain(columns,r,{wire,text,net,label}){
      const yy=y+s.offsets[k],end=x+gateStart(g)
      pins.push([g.id,k,n,end,yy])
      if(i)return
-     line(n,94,yy,end,yy);art.push(label(n,56,yy));branch(n,154,yy,k?1:-1)
+     line(n,94,yy,end,yy);art.push(label(n,56,yy,-1));branch(n,154,yy,k?1:-1)
    })
    const next=gates[i+1],u=x+gateEnd(g),n=g.output
    pins.push([g.id,g.inputs.length,n,u,y])
    line(n,u,y,next?x+295+gateStart(next):w-94,y)
-   art.push(next?net(n,text(x+143,y-13,n.split('/').at(-1),16)):label(n,w-56,y))
+   art.push(next?net(n,text(x+143,y-13,n.split('/').at(-1),16)):label(n,w-56,y,1))
    branch(n,x+130,y,1)
  })
  return {w,h,positions,cells,html:paths.join('')+art.join(''),logic:true,mixed:'loaded-chain',pins,segments}
@@ -2657,6 +2669,25 @@ function mixedWires(segments,wire){
  return Array.from(paths,([n,d])=>wire(n,d))
 }
 
+// A port meets the exact end of a wire. Text and larger transparent hit
+// targets are separate from the printed contour. A side of 0 is a name
+// on a local net, with no inferred signal direction.
+function netCaption(name,max){
+ if(name.length<=max)return name
+ const head=Math.floor((max-1)*.4)
+ return name.slice(0,head)+'…'+name.slice(head+1-max)
+}
+const portShape='M0 -7H12L18 0L12 7H0Z'
+function netLabel(name,x,y,side=0,width=76,size=16){
+ const edge=x-side*width/2
+ const anchor=side<0?'end':side>0?'start':'middle'
+ const available=width-(side?23:4)
+ const value=netCaption(name,Math.max(4,Math.floor(available/(size*.48))))
+ const fit=value.length*size*.7>available?' textLength="'+available+'" lengthAdjust="spacingAndGlyphs"':''
+ const marker=side?'<path class="ioPort" style="stroke-linejoin:miter" transform="translate('+(edge+(side<0?-18:0))+' '+y+')" d="'+portShape+'"/>':''
+ const hit='<rect class="netHit" x="'+(x-width/2)+'" y="'+(y-14)+'" width="'+width+'" height="28"/>'
+ return hit+marker+'<text x="'+(edge+side*23)+'" y="'+(y+size*.34)+'" text-anchor="'+anchor+'" style="font-size:'+size+'px"'+fit+'>'+esc(value)+'</text>'
+}
 function logicLayout(r){
  const {found,banks}=r,positions=new Map,cells=[],drive=new Map(found.map(g=>[g.output,g]))
  const columns=[],dest=new Map,unplaced=new Set(found)
@@ -2690,7 +2721,7 @@ function logicLayout(r){
  const text=(x,y,v,size=17)=>'<text x="'+x+'" y="'+y+'" style="text-anchor:middle;font-size:'+size+'px">'+esc(v)+'</text>'
  const net=(n,svg)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title>'+svg+'</g>'
  const wire=(n,path)=>net(n,'<path d="'+path+'" style="stroke:white;stroke-width:10"/><path d="'+path+'"/><path d="'+path+'" style="stroke:transparent;stroke-width:14"/>')
- const label=(n,x,y)=>net(n,'<rect x="'+(x-38)+'" y="'+(y-14)+'" width="76" height="28" rx="7"/>'+text(x,y+5,n.length>8?n.slice(0,7)+'…':n,14))
+ const label=(n,x,y,side=0)=>net(n,netLabel(n,x,y,side))
  if(banks.length!==found.length){
    const tools={text,net,label,wire}
    const mix=loadedChain(columns,r,tools)||switchLoad(r,tools)||feedbackDrawing(r,tools)||mixedTracks(columns,r,tools)
@@ -2715,9 +2746,9 @@ function logicLayout(r){
        const end=x+gateStart(g),other=x+gateStart(mate)
        const tap=x+90,back=x-90,output=g.output
        links.push(wire(n,'M'+(x-111)+' '+py+'H'+end))
-       names.push(label(n,x-149,py))
+       names.push(label(n,x-149,py,-1))
        links.push(wire(output,'M'+(x+53)+' '+y+'H'+(x+111)+'M'+tap+' '+y+'V'+(y+dir*65)+'L'+back+' '+(y+dir*(pitch-65))+'V'+(y+dir*(pitch-17))+'H'+other))
-       names.push(label(output,x+149,y),net(output,'<circle cx="'+tap+'" cy="'+y+'" r="5" style="fill:currentColor;stroke:none"/>'))
+       names.push(label(output,x+149,y,1),net(output,'<circle cx="'+tap+'" cy="'+y+'" r="5" style="fill:currentColor;stroke:none"/>'))
        continue
      }
      for(const [pin,n] of g.inputs.entries()){
@@ -2728,7 +2759,7 @@ function logicLayout(r){
          dest.get(n).push([start,py])
        }else{
          links.push(wire(n,'M'+(x-69)+' '+py+'H'+start))
-         names.push(label(n,x-107,py))
+         names.push(label(n,x-107,py,-1))
        }
      }
    }
@@ -2739,7 +2770,7 @@ function logicLayout(r){
    const {x,y}=positions.get(g.id),n=g.output,taps=dest.get(n)||[]
    const trunk=x+155+columns[g.col].indexOf(g)*14
    if(!taps.length){
-     links.push(wire(n,'M'+(x+gateEnd(g))+' '+y+'H'+(x+73)));names.push(label(n,x+111,y));continue
+     links.push(wire(n,'M'+(x+gateEnd(g))+' '+y+'H'+(x+73)));names.push(label(n,x+111,y,1));continue
    }
    const ys=[y,...taps.map(t=>t[1])]
    let line='M'+(x+gateEnd(g))+' '+y+'H'+trunk+'M'+trunk+' '+Math.min(...ys)+'V'+Math.max(...ys)
@@ -2841,7 +2872,7 @@ function rippleView(sorted,pos){
  let html='',mini=''
  const txt=(x,y,k,size=17)=>'<text x="'+x+'" y="'+y+'" style="font-size:'+size+'px;text-anchor:middle">'+esc(k)+'</text>'
  function pin(k,d,x,y,w){
-   html+='<g class="net" data-net="'+esc(k)+'"><title>'+esc(k)+'</title><path d="'+d+'"/><rect x="'+(x-w/2)+'" y="'+(y-16)+'" width="'+w+'" height="32" rx="7"/>'+txt(x,y+6,k.length>5?k.slice(0,4)+'…':k)+'</g>'
+   html+='<g class="net" data-net="'+esc(k)+'"><title>'+esc(k)+'</title><path d="'+d+'"/>'+netLabel(k,x,y===134&&w===46?y-15:y,0,w,16)+'</g>'
  }
  sorted.forEach(({child},i)=>{
    const b=child.binding,x=124+156*i,y=134
@@ -3749,7 +3780,7 @@ function drawInstances(node){
  const cy0=125+rows*24,half=rows*24+34,bottom=cy0+half
  const text=(x,y,v,size=16,align='middle')=>'<text x="'+x+'" y="'+y+'" style="text-anchor:'+align+';font-size:'+size+'px">'+esc(v)+'</text>'
  const wire=(n,d)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title><path style="stroke:white;stroke-width:10" d="'+d+'"/><path d="'+d+'"/><path style="stroke:transparent;stroke-width:14" d="'+d+'"/></g>'
- const label=(n,x,y)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title><rect rx="7" x="'+(x-37)+'" y="'+(y-14)+'" width="74" height="28"/>'+text(x,y+5,n.length>8?n.slice(0,7)+'…':n,14)+'</g>'
+ const label=(n,x,y,side=0)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title>'+netLabel(n,x,y,side,74)+'</g>'
  for(const a of sorted){
    const {x,child}=a
    for(const record of child.flat)pos.set(record.id,{x,y:cy0})
@@ -3769,15 +3800,15 @@ function drawInstances(node){
      if(b.a.i===a.a.i+1){
        const mx=(a.x+b.x)/2
        links+=wire(n,'M'+a.x+' '+a.y+'H'+mx+'V'+b.y+'H'+b.x)
-       labels+=label(n,mx,a.y>=cy0?a.y+19:a.y-19)
+       labels+=label(n,mx-44,a.y-14)
      }else{
        const yy=bottom+52+tracks++*48
        links+=wire(n,'M'+a.x+' '+a.y+'H'+x1+'V'+yy+'H'+x2+'V'+b.y+'H'+b.x)
-       labels+=label(n,(x1+x2)/2,yy)
+       labels+=label(n,(x1+x2)/2,yy-14)
      }
    }else for(const p of taps){
       links+=wire(n,'M'+p.x+' '+p.y+'h'+p.side*10)
-      labels+=label(n,p.x+p.side*45,p.y)
+      labels+=label(n,p.x+p.side*47,p.y,p.side)
    }
  }
  layout=rippleView(sorted,pos)||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
@@ -4024,8 +4055,8 @@ function layoutCircuit(parts){
  const short=(s,m)=>s.length>m?s.slice(0,m-1)+'…':s
  const net=(k,content)=>'<g class="net" data-net="'+esc(k)+'"><title>'+esc(k)+'</title>'+content+'</g>'
  const tag=(k,x,y,max=14)=>{
-   const label=short(k,max),r=Math.max(22,label.length*4.5+8)
-   return net(k,'<rect x="'+(x-r)+'" y="'+(y-14)+'" width="'+2*r+'" height="28" rx="7"/>'+text(x,y+5,label,13))
+   const r=Math.max(22,Math.min(k.length,max)*4.5+8)
+   return net(k,netLabel(netCaption(k,max),x,y,0,2*r,13))
  }
  const wire=(k,d)=>net(k,path(d)+'<path d="'+d+'" style="stroke:transparent;stroke-width:15"/>')
  const dot=(k,x,y)=>net(k,'<circle cx="'+x+'" cy="'+y+'" r="4" style="fill:currentColor;stroke:none"/>')
@@ -4144,8 +4175,8 @@ function layoutCircuit(parts){
 
 
 ;
-function smallRC(parts){const n=null,hit=()=>false;
- const net=(k,a,b,d)=>'<g class="net '+(k===n?'selected':'')+'" data-net="'+k+'"><path d="'+d+'"/><path style="stroke:transparent;stroke-width:18" d="'+d+'"/><rect x="'+(a-Math.max(32,k.length*6+10))+'" y="'+(b-17)+'" rx="8" width="'+Math.max(64,k.length*12+20)+'" height="34"/><text x="'+a+'" y="'+(b+6)+'" text-anchor="middle">'+k+'</text></g>'
+function smallRC(parts){const hit=()=>false;
+ const net=(k,a,b,d)=>'<g class="net" data-net="'+k+'"><title>'+k+'</title><path d="'+d+'"/><path style="stroke:transparent;stroke-width:18" d="'+d+'"/>'+netLabel(k,a,b+(k==='0'?0:3),0,64,17)+'</g>'
  const sym={R:'M-40 0L-32 -13L-16 13L0 -13L16 13L32 -13L40 0',C:'M-40 0H-7M-7 -25V25M7 -25V25M7 0H40',L:'M-40 0'+ 'a10 12 0 0 1 20 0'.repeat(4),V:'M-40 0H-30M30 0H40M-20 0H-8M-14 -6V6M14 -6V6',I:'M-40 0H-30M30 0H40M-16 0H16L6 -9M16 0L6 9'}
  const part=(p,a,b,vertical=false)=>{
  let dx=vertical?46:0,dy=vertical?-4:-32
