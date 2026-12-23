@@ -2640,10 +2640,13 @@ function paintTrace(gates,values,pins,outputs){
  return next
 }
 
+let logicPanelModel=null
 function setLogicPanel(r){
+ logicPanelModel=r
  traceClick=null;$("#traceBar").hidden=true;for(const row of code.querySelectorAll(".possible,.driving"))row.classList.remove("possible","driving")
  const panel=$('#logicBar')
  panel.hidden=true
+ if(!document.body.classList.contains('toolsOpen'))return
  if(!r?.logic||r.found.length!==r.banks.length)return
  if(hierarchy&&!hierarchy.rootLogic)return
  const top=(r.primitive&&hierarchy?.rootLogic?.basic)||hierarchy?.rootLogic||r
@@ -3508,7 +3511,7 @@ function drawInstances(node){
  svg.innerHTML=layout.html;plane.hidden=true
  $('#toggleView').value='blocks'
  $('#regions').hidden=true;$('#hierarchy').hidden=true;$('#summary').hidden=false
- $('#summary').textContent=layout.mini?children.length+'-bit'+' · '+parts.length+' devices · Click a wire to preview a flip, or an output to trace back. Shift-click to highlight nets.':children.length+' instances · '+parts.length+' devices. Open a block to inspect it. Supply rails are implicit.'
+ $('#summary').textContent=layout.mini?children.length+'-bit'+' · '+parts.length+' devices · Open a block to inspect it.':children.length+' instances · '+parts.length+' devices. Open a block to inspect it. Supply rails are implicit.'
  $('footer span').textContent='Select a block to enter. Back restores the previous view.'
  map.setAttribute('viewBox','0 0 '+layout.w+' '+layout.h)
  map.innerHTML=(layout.mini||sorted.map(a=>'<rect x="'+(a.x-99)+'" y="'+(cy0-half)+'" width="198" height="'+half*2+'" fill="#759bae"/>').join(''))+'<rect id="window" stroke="#00776e" fill="#10c4a033" stroke-width="2" vector-effect="non-scaling-stroke"/>'
@@ -6284,6 +6287,14 @@ $('#lensBtn').onclick=()=>lensVisible(lensPanel.hidden)
 $('#moreTools').onclick=e=>{
  const fitted=layout&&Math.abs(z-fitScale())<.002
  const open=document.body.classList.toggle('toolsOpen')
+ if(!open){
+   traceTarget=null
+   if(traceClick){
+     for(const el of svg.querySelectorAll('.possible,.driving,.probeWire,.net.high'))el.classList.remove('possible','driving','probeWire','high')
+     for(const title of svg.querySelectorAll('.net[data-net] > title'))title.textContent=title.parentElement.dataset.net
+   }
+ }
+ setLogicPanel(logicPanelModel)
  e.currentTarget.setAttribute('aria-expanded',String(open))
  e.currentTarget.textContent=open?'Fewer tools':'More tools'
  if(!open){
