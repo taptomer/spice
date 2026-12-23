@@ -1,62 +1,90 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Renderer QA · SPICE</title>
+<title>SPICE · Renderer QA</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#142e41;font:15px/1.5 'Segoe UI',sans-serif}header,nav,main,footer{padding:18px 3vw}header,nav,.row,.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}header{background:#102c40;color:white}header b{font-size:20px;letter-spacing:-.5px}header span{color:#bed4e4;font-size:13px}header i{width:10px;height:10px;background:#7ed6b0;border-radius:20px}header strong{margin-left:auto;font-size:13px;font-weight:500}button,a{font:inherit;color:#006b66;cursor:pointer}button{background:white;border:1px solid #cedbe3;border-radius:6px;padding:6px 12px}button[aria-pressed=true]{background:#115a62;color:white;border-color:#115a62}button:hover{box-shadow:0 0 0 2px #37a7ac}nav{background:white;border-bottom:1px solid #d8e3e7;gap:7px}nav span{margin-left:auto;color:#4a6379}main{display:grid;grid-template-columns:250px 1fr;gap:24px}aside{display:grid;align-content:start;gap:6px}aside button{text-align:left;padding:11px 12px;display:grid;gap:4px;font-weight:600;line-height:1.3}small{font-size:12px;font-weight:500}aside small{color:#687c8c}aside [aria-pressed=true] small{color:#d8f0ef}article{min-width:0}h1{margin:0;font-weight:650;letter-spacing:-.7px;font-size:28px}.status{background:#fbecd1;color:#744518;border-radius:4px;padding:4px 9px;font-size:13px;font-weight:600}.pass{background:#cff3e2;color:#09523f}.error{background:#fbe0de;color:#983c31}p{margin:8px 0 15px;color:#415969}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}.card{padding:0;display:flex;flex-direction:column;overflow:hidden;align-items:stretch;color:#153b53;text-align:left}.card b{border-bottom:1px solid #dae3e9;padding:12px}.card b span{float:right;font-weight:400}.card img,.empty{width:100%;height:clamp(225px,31vh,405px);object-fit:contain}.empty{display:grid;place-content:center;color:#587384;background:repeating-linear-gradient(135deg,#f9fbfd,#f9fbfd 9px,#f3f7fa 9px,#f3f7fa 10px);text-align:center;padding:15px}.details{border-left:3px solid #28858c;background:white;padding:12px 16px;margin-top:10px;border-radius:0 6px 6px 0}.details p{margin:4px 0}.actions{font-size:14px;gap:18px}dialog{width:97vw;max-width:none;height:96vh;max-height:none;border:0;padding:10px;border-radius:8px;color:inherit}dialog::backdrop{background:#071925cf}dialog div{height:calc(100% - 48px);overflow:auto}dialog img{width:100%;height:100%;object-fit:contain;cursor:zoom-in}dialog img.zoom{width:190%;height:auto;cursor:zoom-out}dialog button{float:right}dialog h3{margin:4px 0 12px}footer{font-size:13px;color:#516879} @media(max-width:1100px){main{grid-template-columns:205px 1fr}.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:1/-1}}@media(max-width:720px){main{display:block}aside{display:flex;overflow:auto;margin-bottom:15px}aside button{min-width:180px}.cards{display:block}.card{width:100%;margin-bottom:10px}nav span{margin:0}}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;font:15px/1.45 system-ui,sans-serif;color:#183347}button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #cfdae2;background:white;border-radius:6px;padding:7px 12px}button:hover,select:hover{border-color:#19847d}button[aria-pressed=true]{background:#e4f5f2;color:#075c58;border-color:#409c94;font-weight:650}a{color:#086860;text-underline-offset:3px}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #359cdd}h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,2vw,30px);letter-spacing:-.025em}h2{font-size:18px}small,.muted,footer{color:#536a79;font-size:13px}.row,header,nav,.hist,footer,.links{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.push,#clock{margin-left:auto}header{padding:13px 22px;color:white;background:#102d40;font-size:17px}header svg{width:35px;height:30px}header b{font-weight:650;letter-spacing:.015em}header span{color:#ccdfec}#clock{font-size:13px}#clock:before{content:'';display:inline-block;width:8px;height:8px;background:#77e2c1;border-radius:50%;margin-right:7px}#clock.error:before{background:#edac78}
+nav{background:white;border-bottom:1px solid #d5dfe4;padding:10px 22px;font-size:14px}nav strong{font-size:16px}progress{height:10px;width:130px;accent-color:#067769}
+main{display:grid;grid-template-columns:248px minmax(0,1fr);gap:22px;padding:20px 22px 8px;margin:auto;max-width:1940px}aside{display:flex;flex-direction:column;gap:5px}aside .muted{padding:0 8px}aside button{display:grid;gap:4px;text-align:left;padding:10px 12px;font-size:14px;font-weight:600}aside button span{display:flex;align-items:center;gap:9px;font-size:12px;color:#566d7e;font-weight:400}aside button b{font-size:13px}article{min-width:0}article>.row{margin-bottom:8px}.eyebrow{text-transform:uppercase;letter-spacing:.085em;color:#08675d;font:600 12px/1.6 ui-monospace,Consolas,monospace}
+.hist{margin:14px 0;gap:6px}.hist button{font-size:13px}.hist b{font-variant-numeric:tabular-nums;margin-left:8px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.card{overflow:hidden;display:flex;flex-direction:column;padding:0;text-align:left}.card>span{display:flex;align-items:center;width:100%;padding:10px 13px;border-bottom:1px solid #e3e9ed;font-size:14px;font-weight:650}.card img{width:100%;height:clamp(230px,30vh,450px);object-fit:contain;padding:4px}.card.current{border:2px solid #268d83}.card:hover{box-shadow:0 2px 7px #0d4d571b}.arrow{color:#1a786f;margin-left:auto}.panel{margin:14px 0;background:white;border:1px solid #d4e0e5;border-radius:7px;overflow:hidden}.review{display:flex;align-items:center;padding:17px;gap:18px}.score{font-size:32px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;line-height:1.2}.score small{font-weight:500}.good{color:#05675e}.bad{color:#984218}.flag{font-size:13px;font-weight:650}.review p{margin-top:4px}.status{display:flex;flex-wrap:wrap;gap:8px 20px;background:#f1f6f7;border-block:1px solid #dae4e9;padding:9px 17px;font-size:13px}.units{display:grid;grid-template-columns:minmax(130px,34%) 80px 1fr;align-items:start;gap:14px;padding:10px 17px;font-size:14px}.units+.units{border-top:1px solid #e7edf0}.units strong{font-weight:550}.units small{display:block;color:#146a60}.links{font-size:13px;margin:8px 0 15px;gap:16px}.details{padding:14px 17px}.details summary{font-weight:650;cursor:pointer}.details p{padding-top:9px}.details p b{margin-right:5px}footer{margin:10px 22px 30px}
+dialog{width:97vw;height:96vh;max-width:none;max-height:none;border:0;border-radius:8px;color:inherit;padding:12px}dialog::backdrop{background:#071925ce}dialog>div:last-child{height:calc(100% - 52px);overflow:auto;margin-top:10px}dialog img{width:100%;height:100%;object-fit:contain;cursor:zoom-in}dialog img.zoom{width:190%;height:auto;cursor:zoom-out}
+@media(max-width:1150px){main{display:block}aside{flex-direction:row;overflow:auto;padding-bottom:10px;margin-bottom:10px}aside button{min-width:192px}aside .muted{display:none}.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:1/-1}.card:last-child img{height:230px}}
+@media(max-width:710px){main,header,nav{padding:10px 12px}#clock{margin:0}header{font-size:15px}nav{font-size:13px}nav .push{margin:0}progress{width:80px}.cards{display:flex;flex-direction:column}.card.current{order:-1}.card:last-child{order:0}.card img{height:260px}.units{grid-template-columns:1fr 65px;gap:4px 9px;padding:11px}.units div{grid-column:1/-1}.review{align-items:start;flex-direction:column;gap:10px;padding:12px}.row .push{margin-left:0}footer{margin:10px 12px}.hist button{padding:7px}aside button{min-width:163px}.links{gap:8px 16px}}
 </style>
-<header><b>SPICE &nbsp; / &nbsp; Renderer QA</b><span>Web benchmarks</span><strong id="time">Waiting for data</strong><i></i></header>
-<nav id="filters"></nav><main><aside id="cases"></aside><article id="view"></article></main>
-<footer>Checks for posted results every 30 seconds. Screenshots show test builds. The main viewer has its own release cycle. Select any image to enlarge. Target drawings describe intended organization and can omit device details. The checks cover device connectivity and rendering. They do not simulate the circuit or certify readability. Before uses the original layout, with import fixes where marked. After shows the tested candidate.<br>Sources and licenses · <a href="licenses/ALIGN.txt">ALIGN</a> · <a href="licenses/SkyWater.txt">SkyWater PDK Authors, 2020</a> · <a href="licenses/OpenRAM.txt">OpenRAM</a></footer>
-<dialog><button onclick="this.parentElement.close()">Close ×</button><h3></h3><div><img alt="Expanded comparison" onclick="this.classList.toggle('zoom')"></div></dialog>
+<header><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M0 15H9L14 4L22 26L28 15H38" fill="none" stroke="#6ce2c0" stroke-width="3"/></svg><b>SPICE</b><span>/ Renderer QA</span><span id="clock" role="status">Loading results</span></header>
+<nav><strong id="summary"></strong><progress value="0" max="20"></progress><span id="numbers"></span><select class="push" id="filter" aria-label="Filter benchmark"><option value="">All circuits</option><option>Analog</option><option>Digital</option><option>Stress</option><option>Needs work</option><option>Pending</option></select></nav>
+<main><aside aria-label="Circuit selection"></aside><article></article></main>
+<footer>AI review of test builds · Results refresh when posted. The public viewer has its own release cycle. <a href="licenses/ALIGN.txt">ALIGN</a><a href="licenses/SkyWater.txt">SkyWater</a><a href="licenses/OpenRAM.txt">OpenRAM</a></footer>
+<dialog><div class="row"><h2></h2><button class="push" onclick="this.parentElement.parentElement.close()">Close ×</button></div><div><img alt="Enlarged drawing" onclick="this.classList.toggle('zoom')"></div></dialog>
 <script>
-let [active,selectedView]=location.hash.slice(1).split('/'),filter='All',rows=[],stamp
-const $=s=>document.querySelector(s)
-const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);e.textContent=text||'';parent.append(e);if(cls)e.className=cls;return e}
+const $=s=>document.querySelector(s),el=(tag,text,parent,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n}
 const key=x=>x.family+'-'+x.id
+let rows=[],reviews=[],stamp=0,active,mode,index
+function read(){[active,mode,index]=location.hash.slice(1).split('/')}
+function choose(row,other,i){active=key(row);mode=other?'other':'main';index=i;history.replaceState({},'','#'+active+(other?'/other':i!=null?'/main':'')+(i!=null?'/'+i:''));render()}
+function options(r){return [r.view,r.alt.view].map(v=>reviews.filter(t=>t.id===r.id&&t.view===v).sort((a,b)=>a.iteration-b.iteration))}
+function label(t){return !t?'Pending':t.passes?'Passed':'Needs work'}
+function tone(t){return !t?'muted':t.passes?'good':'bad'}
+function button(parent,name,selected,fn){const b=el('button',name,parent);b.setAttribute('aria-pressed',selected);b.onclick=fn;return b}
+function drawImage(cards,name,src,selected){
+const b=el('button','',cards,'card'+(selected?' current':'')),h=el('span',name,b);el('b','↗',h,'arrow')
+const im=el('img','',b);im.src=src;im.alt=name
+b.onclick=()=>{const d=$('dialog'),g=$('dialog img');g.className='';g.src=im.src;$('dialog h2').textContent=name;d.showModal();g.parentElement.scrollTo(0,0)}
+}
 function render(){
-const nav=$('nav'),side=$('aside'),view=$('article');for(const e of [nav,side,view])e.replaceChildren()
-const list=rows.filter(r=>filter==='All'||r.family===filter)
-const original=list.find(r=>key(r)===active)||list[0]
-if(original)active=key(original)
-const x=selectedView==='other'&&original?.alt?{...original,...original.alt}:original
-for(const f of ['All',...new Set(rows.map(r=>r.family))]){
- const b=el('button',f+'  '+rows.filter(t=>f==='All'||t.family===f).length,nav)
- b.setAttribute('aria-pressed',f===filter);b.onclick=()=>{filter=f;selectedView='';render();history.replaceState({},'','#'+active)}
+if(!rows.length)return
+const side=$('aside'),v=$('article'),filter=$('#filter').value,choices=rows.filter(r=>!filter||r.family===filter||options(r).some(s=>label(s.at(-1))===filter))
+const state=rows.flatMap(r=>options(r).map(s=>s.at(-1))),ok=state.filter(t=>t?.passes).length,done=state.filter(Boolean).length
+$('#summary').textContent=ok+' / '+state.length+' passing';$('progress').value=ok
+$('#numbers').textContent=(done-ok)+' need work · '+(state.length-done)+' pending · Goal 85+'
+side.replaceChildren();v.replaceChildren()
+if(!choices.length){el('p','No cases in this filter.',v);return}
+let r=choices.find(t=>key(t)===active)||choices[0];active=key(r)
+el('div','Circuits · '+choices.length,side,'muted')
+for(const t of choices){
+ const b=button(side,t.name,t===r,()=>choose(t,false));const sub=el('span','',b)
+ options(t).forEach((s,i)=>{const q=s.at(-1);el('span',({'Instances':'Blocks','Full circuit':'Full','Logic gates':'Logic'})[(i?t.alt:t).view],sub);el('b',q?q.score+'':'—',sub,tone(q))})
 }
-el('span',rows.filter(r=>/^(Passed|Verified)$/i.test(r.status)).length+' / '+rows.length+' checked  ·  '+rows.reduce((n,r)=>n+Number(!!r.after)+Number(!!r.alt?.after),0)+' view comparisons',nav)
-for(const row of list){
- const b=el('button',row.name,side);b.setAttribute('aria-pressed',row===original);el('small',row.family+'  /  '+row.status,b)
- b.onclick=()=>{active=key(row);selectedView='';history.replaceState({},'','#'+active);render()}
+const alt=mode==='other',x=alt?{...r,...r.alt}:r,list=options(r)[alt?1:0],latest=list.at(-1),t=list.find(g=>String(g.iteration)===String(index))||latest
+el('div',r.family+' / '+x.view,v,'eyebrow')
+const line=el('div','',v,'row');el('h1',r.name,line)
+const views=el('div','',line,'row push')
+for(const [i,n] of [r,r.alt].entries())button(views,n.view,alt===!!i,()=>choose(r,!!i))
+el('p',x.reason,v,'muted')
+const hist=el('div','',v,'hist');el('strong','Iterations',hist)
+const fmt=k=>k?'Round '+k:'Baseline'
+for(const g of list){
+const b=button(hist,fmt(g.iteration),t===g&&index!=null,()=>choose(r,alt,g.iteration));el('b',String(g.score),b,tone(g))}
+button(hist,'Latest',index==null,()=>choose(r,alt))
+if(!t)el('span','Awaiting the first independent review',hist,'muted')
+const cards=el('section','',v,'cards')
+drawImage(cards,t&&t.iteration?'Baseline · '+list[0].score+'/100':x.first?'Before · First render':'Before',t&&t.iteration?list[0].image:x.before)
+drawImage(cards,t?fmt(t.iteration)+' · '+t.score+'/100':'Previous test · Unscored',t?.image||x.after,true)
+drawImage(cards,'Target · Reference',x.target)
+const panel=el('section','',v,'panel')
+const rev=el('div','',panel,'review'),score=el('div',t?String(t.score):'—',rev,'score '+tone(t));el('small',' / 100',score)
+const wrap=el('div','',rev);el('h2','AI feedback · '+label(t),wrap)
+el('p',t?.feedback||'No independent recognition score yet. The middle image shows the earlier dashboard test.',wrap)
+if(t){
+const bar=el('div','',panel,'status')
+el('b',t.units.filter(u=>u.rating===2).length+' of '+t.units.length+' clear',bar)
+el('span',t.units.filter(u=>u.rating===1).length+' partial',bar)
+el('span',t.units.filter(u=>!u.rating).length+' missed',bar)
+el('span',t.falseCount+' misleading',bar);el('b','Electrical check · '+t.fidelity,bar)
+for(const u of t.units){
+ const a=el('div','',panel,'units'),b=el('strong',u.name,a)
+ if(u.principal)el('small','Essential',b)
+ el('b',['Missed','Partial','Clear'][u.rating],a,u.rating===2?'good':'bad');el('div',u.reason,a)
+}}
+const links=el('div','',v,'links')
+for(const [txt,url] of [['Open SPICE file',x.deck],[r.source,r.url],['Earlier drawing',x.before],['Previous dashboard test',x.after]]){
+if(url){const a=el('a',txt,links);a.href=url;a.target='_blank';a.rel='noopener'}}
+const details=el('details','',v,'panel details');el('summary','Target, scoring rules and history',details)
+for(const [title,note] of [['Target',x.targetNote],['Review','At Fit, each expected pattern receives 2 for clear, 1 for partial or 0 for missed. Each misleading extra reading adds a missed unit. Scores are rounded percentages. Passing requires 85 or higher, every essential pattern clear, zero misleading readings and verified electrical fidelity. This is an AI assessment.'],['History',x.first?'Before uses the first successful render after import fixes. The original import failed.':'Before is the older dashboard comparison. Baseline starts the new recognition review.'],['Earlier findings',x.notes]]){
+const p=el('p','',details);el('b',title,p);p.append(document.createTextNode(note||''))}
 }
-if(!x)return
-const line=el('div','',view,'row');el('h1',x.name,line);el('span',/^(Passed|Verified)$/i.test(x.status)?'Connection checks passed':x.status,line,'status '+(/fail|reject|error|crash|blocked/i.test(x.status)?'error':/pass|verified/i.test(x.status)?'pass':''))
-el('p',x.reason,view)
-if(original.alt){
- const choices=el('div','',view,'row');choices.style.marginBottom='14px'
- for(const v of [original,original.alt]){
- const b=el('button',v.view,choices)
- b.setAttribute('aria-pressed',v.view===x.view)
- b.onclick=()=>{selectedView=v===original.alt?'other':'';history.replaceState({},'','#'+active+(selectedView?'/other':''));render()}
- }
-}
-const links=el('div','',view,'actions')
-for(const [name,ref] of [['Open SPICE file',x.deck],[x.source||'Original source',/^https:\/\//.test(x.url)&&x.url]]){
- if(ref){const a=el('a',name,links);a.href=ref;a.target='_blank';a.rel='noopener'}else if(name===x.source)el('span',name,links)
-}
-if(original.alt&&x.view===original.alt.view)el('p','Before shows the drawing immediately before the hierarchy changes.',view);
-if(x.first)el('p','The original import failed. Before shows the first successful drawing with the old layout.',view);
-const cards=el('div','',view,'cards')
-for(const [slot,txt,pending] of [['before',x.first?'Before · First render':'Before','Baseline capture pending'],['after','After','Waiting for a retest'],['target','Target','Reference pending']]){
- const b=el('button','',cards,'card'),title=el('b',txt,b)
- if(!x[slot]){el('div',pending,b,'empty');b.disabled=true;continue}
- el('span','↗',title)
- const im=el('img','',b);im.alt=x.name+' · '+txt;im.src=x[slot]
- b.onclick=()=>{const d=$('dialog');$('dialog img').className='';$('dialog img').src=im.src;$('dialog h3').textContent=im.alt;d.showModal()}
-}
-for(const [heading,text] of [['QA findings',x.notes],['What to look for',x.targetNote]]){
- const detail=el('div','',view,'details');el('b',heading,detail);el('p',text||'Inspection pending.',detail)
-}
-}
-window.report=(data,date)=>{if(date===stamp)return;stamp=date;rows=data;$('#time').textContent='Last change · '+new Date(date).toLocaleTimeString();render()}
-function poll(){const s=document.createElement('script');s.src='data.js?t='+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
-window.addEventListener('hashchange',()=>{[active,selectedView]=location.hash.slice(1).split('/');filter='All';render()});poll();setInterval(poll,30000)
-</script></html>
+read()
+$('#filter').onchange=()=>{index=undefined;mode='';render();history.replaceState({},'','#'+active)}
+window.onhashchange=()=>{read();$('#filter').value='';render()}
+window.report=data=>{rows=data;render()}
+window.recognition=feed=>{const c=$('#clock');c.className='';c.textContent='Last update · '+new Date(feed.stamp).toLocaleString();if(feed.stamp===stamp)return;stamp=feed.stamp;reviews=feed.data;render()}
+function poll(){const s=document.createElement('script');s.src='iterations.js?at='+Date.now();s.onload=()=>s.remove();s.onerror=()=>{s.remove();$('#clock').className='error';$('#clock').textContent='Update unavailable · Retrying'};document.head.append(s)}
+</script><script src="data.js"></script><script>poll();setInterval(poll,location.protocol==='file:'?5000:30000)</script></html>
