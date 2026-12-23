@@ -1,0 +1,10 @@
+* Split phase driver with unequal loads and reordered stages
+.subckt split IN OUTP OUTN VDD VSS
+*.PININFO IN:I OUTP:O OUTN:O VDD:B VSS:B
+CLN OUTN VSS 12f
+MN2 OUTP OUTN VSS VSS nmos_rvt W=2u L=0.18u
+MP1 OUTN IN VDD VDD pmos_rvt W=3u L=0.18u
+CLP OUTP VSS 25f
+MP2 OUTP OUTN VDD VDD pmos_rvt W=4u L=0.18u
+MN1 OUTN IN VSS VSS nmos_rvt W=1u L=0.18u
+.ends split
