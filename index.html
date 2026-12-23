@@ -1153,21 +1153,31 @@ function passiveChain(cells,wires,positions){
  }
  if(chain.length<2||!chain.at(-1).shunt||chain.length+1!==wires.size)return
  const pitch=270,top=78,first=162
+ // Without an intervening tap the last series element and the
+ // termination form a single branch. Drop that branch vertically
+ // and take the output to the right from the actual mid-point.
+ const pivot=chain.findLastIndex((s,i)=>i<chain.length-1&&s.shunt)
+ const endX=first+(pivot+1)*pitch,step=178
  for(const [i,{w,shunt,exit}] of chain.entries()){
-   const x=first+i*pitch
-   if(exit)Object.assign(exit.c,{x:x+pitch/2,y:top,horizontal:true,flip:exit.i===1})
-   if(shunt)Object.assign(shunt.c,{x,y:top+106,flip:shunt.i===1})
+   const x=i<=pivot?first+i*pitch:endX,y=top+Math.max(0,i-pivot)*step
+   if(exit){
+     if(i<pivot)Object.assign(exit.c,{x:x+pitch/2,y,horizontal:true,flip:exit.i===1})
+     else Object.assign(exit.c,{x:endX,y:y+step/2,flip:exit.i===1})
+   }
+   if(shunt)Object.assign(shunt.c,{x,y:y+step/2,flip:shunt.i===1})
    const edge=i===0||i===chain.length-1
    if(edge){
-     w.role=i===0?'in':'out';w.port={x:x+(i===0?-37:37),y:top}
-     w.lines.push([x,top,w.port.x,top])
+     w.role=i===0?'in':'out';w.port={x:x+(i===0?-37:114),y}
+     w.lines.push([x,y,w.port.x,y])
    }
-   if(w.pins.length+Number(edge)>2)w.dots.push([x,top])
+   if(w.pins.length+Number(edge)>2)w.dots.push([x,y])
    for(const pin of w.pins){
-     const horiz=pin!==shunt
-     pin.side=horiz?(pin===exit?-1:1):0;pin.down=false
-     pin.px=pin.c.x+pin.side*32;pin.py=horiz?top:pin.c.y-32
-     w.lines.push([pin.px,pin.py,x,top])
+     pin.side=pin.c.horizontal?(pin===exit?-1:1):0
+     pin.down=!pin.side&&pin.c.y<y
+     pin.px=pin.c.x+pin.side*32;pin.py=pin.side?y:pin.c.y+(pin.down?32:-32)
+     if(i===pivot&&pin===exit){
+       w.lines.push([x,y,endX,y],[endX,y,endX,pin.py])
+     }else w.lines.push([pin.px,pin.py,x,y])
    }
  }
  for(const t of ground.pins){
@@ -1176,7 +1186,7 @@ function passiveChain(cells,wires,positions){
    ground.flags.push({x:t.px,y:t.py+16,dx:0,dy:1})
  }
  for(const c of cells)positions.set(c.p.id,c)
- return {full:true,positions,cells,wires,routes:[...wires.values()],w:2*first+(chain.length-1)*pitch,h:284,html:''}
+ return {full:true,positions,cells,wires,routes:[...wires.values()],w:endX+first+75,h:top+(chain.length-1-pivot)*step+193,html:''}
 }
 // Screen direction only. Keep the exact electrical identity of each domain.
 function railSide(n){
@@ -1310,8 +1320,8 @@ function diodeBranches(cells,wires,positions){
 // Reduce only the drawing graph. Parallel branches share both end nets.
 // A series join consumes a private diffusion junction with no other taps.
 function placeBranches(cells){
- if(cells.length>36||cells.some(c=>c.p.members||!(c.p.mos||'RCLVI'.includes(c.p.t))))return
- const edges=cells.map(c=>({c,a:c.pins[0].wire,b:c.pins[c.p.mos?2:1].wire,pol:c.p.mos||('VI'.includes(c.p.t)?'source':'passive'),owner:c.p.id.split('@')[1],w:1,h:1}))
+ if(cells.length>120||cells.some(c=>c.p.members||!(c.p.mos||'RCLVI'.includes(c.p.t)||c.p.t==='D'&&cells.some(q=>q.p.mos))))return
+ const edges=cells.map(c=>({c,a:c.pins[0].wire,b:c.pins[c.p.mos?2:1].wire,pol:c.p.mos||('VID'.includes(c.p.t)?'source':'passive'),owner:c.p.id.split('@')[1],w:1,h:1}))
  edges.sort((x,y)=>Number(y.pol==='source')-Number(x.pol==='source'))
  if(edges.some(e=>e.a===e.b))return
  const other=(e,w)=>e.a===w?e.b:e.a
@@ -1445,7 +1455,11 @@ function placeBranches(cells){
    cols=0
    for(const g of groups){g.col=cols;cols+=g.width}
  }
- if(!changed||cols>14||above+below>10)return
+ // A complete inverter column remains meaningful with independent
+ // passive loads or bias sources, even when no series collapse occurred.
+ if(!changed&&extras.length&&stages.length&&stages.length+extras.length===groups.length&&
+   stages.every(g=>g.p.c&&g.n.c&&g.p.c.p.n[1]===g.n.c.p.n[1]))changed=true
+ if(!changed||cols>(groups.every(g=>g.p&&g.n)?64:14)||above+below>10)return
  function place(e,top,col,row){
    if(e.c){Object.assign(e.c,{col,row,stackFlip:e.a!==top});return}
    if(e.parallel){
@@ -1457,6 +1471,70 @@ function placeBranches(cells){
      place(last,e.mid,col+e.w-last.w,row+first.h)
    }
  }
+ // Keep parallel signal paths separate. Group complete gates that
+ // depend on each other, ignoring shared primary inputs and rails.
+ if(cols>10&&stages.length>=3&&stages.length+extras.length===groups.length&&
+    (groups.ordered||extras.length&&extras.every(g=>g.passive.c?.p.t==='C'))){
+   const controls=e=>e.c?[e.c.pins[1].wire]:[...controls(e.x),...controls(e.y)]
+   const output=g=>g.p.a.flags?g.p.b:g.p.a
+   const order=[...stages].sort((a,b)=>a.col-b.col),drivers=new Map(order.map(g=>[output(g),g]))
+   const clusters=new Map(),ranks=new Map(),lanes=[]
+   for(const g of order){
+     const prior=controls(g.n).map(n=>drivers.get(n)).filter(Boolean)
+     const joined=new Set([g])
+     for(const a of prior)for(const b of clusters.get(a)||[])joined.add(b)
+     for(const a of joined)clusters.set(a,joined)
+     const rank=Math.max(0,...prior.map(q=>ranks.get(q)+1))
+     ranks.set(g,rank)
+     ;(lanes[rank]??=[]).push(g)
+   }
+   const pitch=above+below
+   function band(g,x,i){
+     place(g.p,railSide(g.p.b.n)<0?g.p.b:g.p.a,x+g.width-g.p.w,i*pitch+above-g.p.h)
+     place(g.n,railSide(g.n.a.n)>0?g.n.b:g.n.a,x+g.width-g.n.w,i*pitch+above)
+   }
+   function bands(rows){
+     let w=0
+     for(const [i,row] of rows.entries()){
+       let x=0
+       for(const g of row){
+         band(g,x,i);x+=g.width
+         for(const a of extras)if(has(a.passive,output(g)))place(a.passive,output(g),x++,i*pitch+above)
+       }
+       w=Math.max(w,x)
+     }
+     return {cols:w,rows:rows.length*pitch,slides:[],ordered:true,multiRow:true}
+   }
+   const components=[...new Set(clusters.values())].sort((a,b)=>b.size-a.size)
+   if(components.length===2&&cols<=16&&components[1].size>=2&&extras.every(g=>[g.passive.a,g.passive.b].filter(w=>drivers.has(w)).length===1))
+     return bands(components.map(set=>order.filter(g=>set.has(g))))
+   const depth=Math.max(...lanes.map(a=>a.length))
+   if(cols>14&&!extras.length&&depth>=2&&depth<=3&&cols<=28){
+     let x=0
+     for(const lane of lanes){
+       const width=Math.max(...lane.map(g=>g.width))
+       for(const [i,g] of lane.entries())band(g,x+width-g.width,i)
+       x+=width
+     }
+     return {cols:x,rows:pitch*depth,slides:[],ordered:true,multiRow:true}
+   }
+   if(!extras.length&&cols>20){
+     const byOwner=new Map()
+     for(const g of order){
+       const key=g.p.owner?.split('/')[0]
+       if(!byOwner.has(key))byOwner.set(key,[])
+       byOwner.get(key).push(g)
+     }
+     if(byOwner.size>=2&&byOwner.size<=4)return bands([...byOwner.values()])
+     const rows=[[]],limit=Math.ceil(cols/Math.ceil(Math.sqrt(cols/10)))
+     let x=0
+     for(const g of order){
+       if(x+g.width>limit){rows.push([]);x=0}
+       rows.at(-1).push(g);x+=g.width
+     }
+     return bands(rows)
+   }
+ }
  for(const {p,n,pass,col,width,passive} of groups){
    if(passive){
      const {a,b}=passive
@@ -1465,6 +1543,9 @@ function placeBranches(cells){
    if(pass){
      place(pass[0],pass[0].a,col,above-pass[0].h)
      place(pass[1],pass[0].a,col+pass[0].w,above-pass[1].h)
+     // Both devices span the same two signals. A path to another stage
+     // must not reverse one of the matching diffusion terminals.
+     for(const e of pass)if(e.c)e.c.matchPass=true
    }
    if(p)place(p,railSide(p.b.n)<0?p.b:p.a,col+width-p.w,above-p.h)
    if(n)place(n,railSide(n.a.n)>0?n.b:n.a,col+width-n.w,above)
@@ -1700,7 +1781,13 @@ function physicalScore(scene,motifs){
    if(m.parallel||m.pair){
      const members=m.parallel||m.pair,c=pos(members[0]),h=!!c.horizontal
      return members.every(p=>!!pos(p).horizontal===h&&(h?pos(p).x===c.x:pos(p).y===c.y))&&m.nets.every(n=>{
-       const w=wire(n),points=members.map(p=>pin(p,n))
+       // Gate or bulk can share a diffusion net. Compare the actual
+       // branch terminals, never the first matching control pin.
+       const w=wire(n),points=members.map(p=>{
+         if(!m.parallel||!p.mos)return pin(p,n)
+         const t=pos(p).pins[p.n[0]===n?0:2]
+         return [t.px,t.py]
+       })
        return (!m.parallel||points.every(a=>a[+!h]===points[0][+!h]))&&(w.flags||patternJoined(w,points))
      })
    }
@@ -2050,15 +2137,736 @@ function patternCanvas(scene,terminate){
  return {positions,wires,cells,place,line,dot,port,name,finish}
 }
 
+// Build pull networks from diffusion continuity, independently of the
+// optional gate view (not yet initialized during physical placement).
+function staticNetworks(scene){
+ const ps=scene.cells.map(c=>c.p),devices=ps.filter(p=>p.t==='M'),extras=ps.filter(p=>p.t!=='M')
+ if(devices.length<4||devices.some(p=>!p.mos||p.n.length!==4||p.n[0]===p.n[2]||!scene.wires.get(p.n[3]).flags)||
+    extras.some(p=>!'CRVI'.includes(p.t)))return
+ const high=devices.find(p=>p.mos==='P')?.n[3],low=devices.find(p=>p.mos==='N')?.n[3]
+ if(railSide(high)!==-1||railSide(low)!==1||devices.some(p=>p.n[3]!== (p.mos==='P'?high:low)))return
+ const has=(p,n)=>p.n[0]===n||p.n[2]===n,other=(p,n)=>p.n[0]===n?p.n[2]:p.n[0]
+ const groups=[],seen=new Set
+ for(const p of devices)if(!seen.has(p)){
+   const parts=new Set([p]),nodes=new Set
+   for(const q of parts){
+     seen.add(q)
+     for(const n of [q.n[0],q.n[2]])if(!railSide(n)&&!nodes.has(n)){
+       nodes.add(n)
+       for(const r of devices)if(has(r,n))parts.add(r)
+     }
+   }
+   const list=[...parts],inputs=[...new Set(list.map(q=>q.n[1]))]
+   if(!inputs.length||list.length!==2*inputs.length||nodes.size!==inputs.length||inputs.some(n=>railSide(n)||nodes.has(n)))return
+   const sides=['P','N'].map(t=>list.filter(q=>q.mos===t))
+   if(sides.some(a=>a.length!==inputs.length||new Set(a.map(q=>q.n[1])).size!==inputs.length))return
+   const mixed=[...nodes].filter(n=>sides.every(a=>a.some(q=>has(q,n))))
+   if(mixed.length!==1)return
+   const out=mixed[0],dir=sides[0].every(q=>has(q,high)&&has(q,out))?1:-1
+   const parallel=sides[dir===1?0:1],rest=sides[dir===1?1:0],rail=dir===1?high:low
+   if(parallel.some(q=>!has(q,rail)||!has(q,out)))return
+   const stack=[]
+   let net=out
+   while(rest.length){
+     const adj=rest.filter(q=>has(q,net))
+     if(adj.length!==1)return
+     const q=adj[0]
+     rest.splice(rest.indexOf(q),1)
+     stack.push({q,near:net,far:other(q,net)})
+     net=other(q,net)
+     if(rest.length&&(railSide(net)||scene.wires.get(net).pins.length!==2||scene.wires.get(net).role))return
+   }
+   if(net!==(dir===1?low:high))return
+   groups.push({inputs,out,dir,parallel,stack,rail,loads:[]})
+ }
+ const drive=new Map(groups.map(g=>[g.out,g]))
+ for(const p of extras){
+   if('VI'.includes(p.t))continue
+   const n=p.n.find(n=>drive.has(n))
+   if(!n||!p.n.some(n=>railSide(n)&&scene.wires.get(n).flags))return
+   drive.get(n).loads.push(p)
+ }
+ return {groups,drive,sources:extras.filter(p=>'VI'.includes(p.t))}
+}
+
+// Give opposite feedback paths a dedicated channel before routing side inputs.
+// Only accept complete placement and incidence through patternCanvas.finish.
+function reciprocalLayout(scene,terminate){
+ const model=staticNetworks(scene)
+ if(!model)return
+ const {groups,drive,sources}=model
+ if(groups.some(g=>g.inputs.length>4))return
+ const inv=g=>g?.inputs.length===1,gate=g=>g?.inputs.length===2
+ const pairs=[]
+ for(const [i,g] of groups.entries())for(const h of groups.slice(i+1))
+   if(h.inputs.includes(g.out)&&g.inputs.includes(h.out))pairs.push([g,h])
+ const {wires,place,line,dot,port,name,finish}=patternCanvas(scene,terminate)
+ const used=new Set,inputs=new Map
+ function layoutCell(g,x,y,a,opposite){
+   if(!g||used.has(g))return
+   used.add(g)
+   const {out,dir:d,parallel,stack,rail}=g
+   const extra=g.inputs.filter(n=>n!==a&&n!==opposite)
+   const b=opposite||extra.pop()
+   const control=[a,...extra,b].filter(Boolean)
+   const par=control.map(n=>parallel.find(p=>p.n[1]===n))
+   const py=y-d*72
+   for(const [i,p] of par.entries()){
+     const u=x+i*156
+     place(p,u,py,d===1?rail:out)
+     line(out,u,py+32*d,u,y)
+   }
+   for(const [i,{q,near,far}] of stack.entries()){
+     const k=y+d*(72+120*i)
+     place(q,x,k,d===1?near:far)
+     line(near,x,k-32*d,x,i?k-88*d:y)
+   }
+   const h=n=>y+d*(72+120*stack.findIndex(s=>s.q.n[1]===n))
+   const left=x-66
+   line(a,x-32,py,left,py,left,h(a),x-32,h(a))
+   let back,lo,hi
+   const start=x+156*(par.length-1)
+   for(const [k,n] of control.slice(1).entries()){
+     const edge=y-d*(164+42*k),u=x+156*(k+1)
+     back=x-112-42*k
+     line(n,u-32,py,u-54,py,u-54,edge,back,edge,back,h(n),x-32,h(n))
+     line(out,u-156,y,u,y)
+     lo=Math.min(edge,h(n));hi=Math.max(edge,h(n))
+     if(n!==b){
+       const ey=y-d*40*(k+1)
+       input(n,ey,back)
+     }
+   }
+   return {g,x,y,a,b,left,start,lo,hi,back}
+ }
+ function tap(c){
+   dot(c.a,c.left,c.y)
+   return c.left
+ }
+ function input(n,y,to){
+   const stem=sources.length?296:Math.max(116,170-inputs.size*24)
+   if(inputs.has(n)){
+     const [x,y0]=inputs.get(n)
+     line(n,x,y0,x,y,to,y)
+     inputs.set(n,[x,y])
+   }else{
+     inputs.set(n,[stem,y])
+     if(wires.get(n).role){line(n,110,y,stem,y);port(n,110,y)}
+     line(n,stem,y,to,y)
+   }
+ }
+ function feed(c,from){
+   const {y}=c
+   if(!from)input(c.a,y,tap(c))
+   else line(c.a,from,y,tap(c),y)
+ }
+ function output(c,to){
+   line(c.g.out,c.start,c.y,to,c.y)
+   dot(c.g.out,c.start,c.y)
+ }
+ const label=(c,x)=>name(c.g.parallel[0],c.g.parallel[0].n[0]===c.g.out?0:2,x,c.y-18,130)
+ const end=(c,x)=>{
+   const n=c.g.out
+   if(wires.get(n).role){line(n,x,c.y,x+88,c.y);port(n,x+88,c.y);dot(n,x,c.y)}
+ }
+ function complete(w,h){
+   if(used.size!==groups.length)return
+   if(new Set(sources.map(s=>s.n.find(k=>!wires.get(k).flags))).size!==sources.length)return
+   let count=0
+   for(const s of sources){
+     const n=s.n.find(k=>!wires.get(k).flags)
+     if(!n){place(s,156+140*count++,h-128,s.n.find(k=>railSide(k)===-1));continue}
+     if(!inputs.has(n))return
+     const [x,y]=inputs.get(n)
+     place(s,x-58,y+84,n)
+     line(n,x-58,y+52,x-58,y)
+     if(!wires.get(n).role)line(n,x-58,y,x,y)
+   }
+   for(const wire of wires.values())if(!wire.flags){
+     // Normalize every branch, including output stubs added after fanout.
+     const pts=new Map()
+     for(const [x,y,u,v] of wire.lines)for(const p of [[x,y],[u,v]])pts.set(p.join(),p)
+     wire.dots=[...pts.values()].filter(p=>wire.lines.reduce((k,s)=>k+(!onStroke(p,s)?0:p[0]===s[0]&&p[1]===s[1]||p[0]===s[2]&&p[1]===s[3]?1:2),0)>=3)
+   }
+   const result=finish(w,h)
+   if(result){result.readable=true;result.denseMOS=true;result.structural=true}
+   return result
+ }
+ if(!pairs.length){
+   // One inverter chain closed at its last gate.
+   if(groups.some(g=>!inv(g)||g.loads.length>1)||!groups.every(g=>drive.has(g.inputs[0])))return
+   const out=groups.filter(g=>wires.get(g.out).role)
+   const order=[out.length?groups.find(g=>g.inputs[0]===out[0].out):groups[0]]
+   if(!order[0])return
+   while(order.length<groups.length){
+     const next=groups.find(g=>g.inputs[0]===order.at(-1).out)
+     if(!next||order.includes(next))return
+     order.push(next)
+   }
+   if(order[0].inputs[0]!==order.at(-1).out)return
+   const row=order.map((g,i)=>layoutCell(g,180+264*i,180,g.inputs[0]))
+   for(const [i,c] of row.entries()){
+     const {x,y,g}=c
+     tap(c)
+     if(i+1<row.length)output(c,row[i+1].left)
+     else{output(c,x+134);line(g.out,x+134,y,x+134,364,row[0].left,364,row[0].left,y)}
+     label(c,x+75)
+     for(const p of g.loads){
+       const supply=p.n.find(n=>n!==g.out),dir=railSide(supply)
+       place(p,x+112,y+dir*86,dir>0?g.out:supply)
+       line(g.out,x+112,y,x+112,y+dir*54)
+     }
+     if(wires.get(g.out).role){
+       if(i===row.length-1){port(g.out,x+196,y);line(g.out,x+134,y,x+196,y)}
+       else{port(g.out,x+154,y-128);line(g.out,x+134,y,x+134,y-128,x+154,y-128)}
+     }
+   }
+   return complete(row.at(-1).x+304,440)
+ }
+ if(pairs.length>4||pairs.some(([a,b])=>a.dir!==b.dir||inv(a)!==inv(b)))return
+ const side=(g,h)=>g.inputs.find(n=>n!==h.out)
+ const stages=pairs.map(pair=>{
+   const arms=pair.map((g,i)=>({g,a:side(g,pair[1-i])}))
+   for(const arm of arms)arm.pre=drive.get(arm.a)
+   if(arms.every(u=>gate(u.pre))){
+     const [u,v]=arms
+     const common=u.pre.inputs.filter(n=>v.pre.inputs.includes(n))
+     if(common.length!==1)return
+     for(const r of arms)r.d=r.pre.inputs.find(n=>n!==common[0])
+     if(drive.get(u.d)?.inputs[0]===v.d&&inv(drive.get(u.d)))arms.reverse()
+     const [t,b]=arms,split=drive.get(b.d)
+     return {arms,clock:common[0],split:inv(split)&&split.inputs[0]===t.d?split:null}
+   }
+   if(!arms.some(u=>u.pre))return {arms}
+ })
+ if(stages.some(s=>!s))return
+ const cascade=stages.length===2&&stages.every(s=>s.split)&&stages.some((s,i)=>s.arms[0].g.out===stages[1-i].arms[0].d)
+ if(cascade){
+   if(!stages[0].arms.some(u=>u.g.out===stages[1].arms[0].d))stages.reverse()
+   const [m,s]=stages
+   if(m.arms[0].g.out!==s.arms[0].d)return
+ }
+ const d=stages[0].arms[0].g.dir
+ if(stages.some(s=>s.arms.some(u=>u.pre&&u.pre.dir!==d)))return
+ const short=inv(stages[0].arms[0].g),aux=Math.max(0,...groups.map(g=>g.inputs.length-2))
+ const extent=short?148:275+120*aux,other=short?148:190+42*aux
+ const up=d===1?other:extent,down=d===1?extent:other,step=up+down+132
+ const pitch=step+up+down+64
+ const start=sources.length?296:170
+ let x=start,width=0,height=0
+ for(const [j,stage] of stages.entries()){
+   const {arms,split,clock}=stage
+   const top=up+50+(cascade?0:j*pitch),mid=top+step/2,from=top+down,to=top+step-up
+   if(!cascade)x=start
+   if(clock){
+     const [u,v]=arms
+     if(split){
+       const src=x+(j?100:88)
+       if(j&&cascade)line(u.d,x,top,src,top)
+       else input(u.d,top,src)
+       const c=layoutCell(split,src+66,top+step,u.d)
+       if(!c)return
+       line(u.d,src,top,src,top+step-72)
+       label(c,c.x+85);x=c.x
+     }
+     const center=x+(split?292:210)
+     for(const [i,a] of arms.entries()){
+       const c=layoutCell(a.pre,center,top+i*step,a.d)
+       if(!c)return
+       feed(c,split?x-(i?0:66):0)
+       label(c,center+226)
+       const edge=i?c.lo:c.hi
+       line(clock,center-112,edge,center-112,mid)
+     }
+     const left=center-112
+     if(!cascade)input(clock,mid,left)
+     else if(!j){
+       const followed=drive.get(clock)
+       if(!inv(followed)||followed.inputs[0]!==stages[1].clock)return
+       const c=layoutCell(followed,start+194,mid,stages[1].clock)
+       if(!c)return
+       output(c,left);input(c.a,mid,tap(c))
+       line(c.a,start+48,mid,start+48,40)
+     }else line(clock,start+48,40,left-40,40,left-40,mid,left,mid)
+     x=center+156
+   }
+   const cx=x+(clock?286:240)+42*aux,right=cx+(short?156:282+156*aux)
+   for(const [i,a] of arms.entries()){
+     const c=layoutCell(a.g,cx,top+i*step,a.a||arms[1-i].g.out,a.a?arms[1-i].g.out:null)
+     if(!c)return
+     const n=a.g.out,edge=i?to:from,back=i?from:to
+     if(c.b)feed(c,clock?x:0)
+     const inbound=c.b?c.back:c.left
+     line(c.b||c.a,inbound,c.b?(i?c.lo:c.hi):c.y+(i?-72:72),inbound,edge)
+     output(c,right)
+     line(n,right,c.y,right,edge,inbound,back)
+     label(c,c.start+(right-c.start)/2)
+     // Follow whole buffer chains. Loads can tap the storage node,
+     // an intermediate inverter or the exposed output independently.
+     let node=c,last=right
+     for(;;){
+       const key=node.g.out
+       for(const load of node.g.loads){
+         last+=132;line(key,last-132,node.y,last,node.y)
+         const supply=load.n.find(k=>k!==key),dir=railSide(supply)
+         place(load,last,node.y+dir*74,dir>0?key:supply)
+         line(key,last,node.y,last,node.y+dir*42)
+       }
+       if(cascade&&j+1<stages.length)break
+       const buffer=groups.find(q=>inv(q)&&q.inputs[0]===key&&!used.has(q)&&!arms.some(o=>o.g===q))
+       if(!buffer){
+         end(node,last)
+         break
+       }
+       const buf=layoutCell(buffer,last+234,node.y,key)
+       if(!buf)return
+       line(key,last,node.y,tap(buf),node.y)
+       if(wires.get(key).role){
+         line(key,last+88,node.y,last+88,node.y-152,buf.x+136,node.y-152)
+         port(key,buf.x+136,node.y-152)
+       }
+       output(buf,buf.x+136)
+       label(buf,buf.x+68)
+       node=buf;last=buf.x+136
+     }
+     a.last=last
+   }
+   x=Math.max(...arms.map(a=>a.last))
+   width=Math.max(width,x+200)
+   height=top+step+down+40
+ }
+ return complete(width,height)
+}
+
+
+// Follow the two source nodes through distinct diode legs. A reversed
+// junction stays reversed. Its pin order is never inferred from the leg.
+function diodeNetwork(scene,terminate){
+ const ps=scene.cells.map(c=>c.p),ds=ps.filter(p=>p.t==='D')
+ if(!ds.length||ps.some(p=>p.n.length!==2||p.n[0]===p.n[1]))return
+ const other=(p,n)=>p.n[0]===n?p.n[1]:p.n[1]===n?p.n[0]:null
+ const {place,line,dot,port,name,wires,finish}=patternCanvas(scene,terminate)
+ const sources=ps.filter(p=>p.t==='V'),loads=ps.filter(p=>['R','C'].includes(p.t))
+ if(sources.length+ds.length+loads.length!==ps.length)return
+ if(ds.length===4&&sources.length===1&&loads.length<=5){
+   const [src]=sources,[a,b]=src.n
+   if(wires.get(a).flags||wires.get(b).flags)return
+   const junctions=[...wires.keys()].filter(n=>n!==a&&n!==b)
+   const low=junctions.find(n=>railSide(n)===1),out=junctions.find(n=>!railSide(n))
+   if(junctions.length!==2||!low||!out||loads.some(p=>other(p,out)!==low))return
+   place(src,384,300,a,true)
+   for(const [i,n] of src.n.entries()){
+     const x=i?530:238
+     const upper=ds.filter(p=>other(p,n)===out),lower=ds.filter(p=>other(p,n)===low)
+     if(upper.length!==1||lower.length!==1)return
+     place(upper[0],x,188,out)
+     place(lower[0],x,408,n)
+     line(out,x,94,x,156);if(i&&(loads.length||wires.get(out).role))dot(out,x,94)
+     line(n,x,220,x,376);dot(n,x,300)
+     line(n,x,300,i?416:352,300)
+     if(wires.get(n).role){
+       if(i||wires.get(n).role==='out')return
+       line(n,125,300,x,300);port(n,125,300)
+     }else name(src,i,i?473:295,285)
+   }
+   const end=530+162*loads.length
+   for(const [i,p] of loads.entries()){
+     const x=530+162*(i+1)
+     place(p,x,300,out)
+     line(out,x,94,x,268)
+     if(x<end||wires.get(out).role)dot(out,x,94)
+   }
+   const external=wires.get(out).role
+   if(external&&external!=='out')return
+   line(out,238,94,external?end+131:end,94)
+   if(external)port(out,end+131,94)
+   else {const top=ds.find(p=>p.n.includes(out));name(top,top.n.indexOf(out),384,78)}
+   return finish(end+254,522)
+ }
+ if(sources.length||loads.length!==1||loads[0].t!=='R')return
+ const [r]=loads
+ // Distinguish a steering hub from a diode string by the degree of
+ // each outer pin. Rank unspecified open terminals by diode orientation.
+ const hub=r.n.find(n=>!railSide(n))
+ if(hub&&railSide(other(r,hub))&&ds.length>1&&ds.every(p=>wires.get(other(p,hub))?.pins.length===1&&!railSide(other(p,hub)))){
+   const up=railSide(other(r,hub))<0,x=431
+   const arms=ds.map(p=>({p,n:other(p,hub)}))
+   for(const a of arms){
+     const wire=wires.get(a.n)
+     a.right=wire.role==='out'||!wire.role&&a.p.n[0]===hub
+     wire.role??=a.right?'out':'in'
+   }
+   const step=119,base=up?228:82
+   const ordered=arms.slice().sort((a,b)=>Number(a.right)-Number(b.right)||a.n.localeCompare(b.n))
+   if(wires.get(hub).role)return
+   const first=base,last=base+step*(ordered.length-1)
+   const join=up?first:last,dir=up?-1:1
+   for(const [i,{p,n,right}] of ordered.entries()){
+     const y=base+i*step,side=right?1:-1
+     place(p,x+side*142,y,right?hub:n,true)
+     port(n,x+side*290,y)
+     line(n,x+side*290,y,x+side*174,y)
+     line(hub,x+side*110,y,x,y)
+     if(y!==(up?last:first))dot(hub,x,y)
+   }
+   line(hub,x,up?last:first,x,join+dir*80)
+   place(r,x,join+dir*112,up?other(r,hub):hub)
+   name(r,r.n.indexOf(hub),x+50,(first+last)/2)
+   return finish(862,last+(up?80:210))
+ }
+ const start=[...wires.values()].filter(w=>!w.flags&&w.role!=='out'&&w.pins.length===1)
+ if(start.length!==1)return
+ start[0].role??='in'
+ const input=start[0].n,mid=other(r,input)
+ if(mid&&!railSide(mid)&&ds.length<=2&&ds.every(d=>railSide(other(d,mid)))){
+   const sides=ds.map(p=>railSide(other(p,mid)))
+   if(new Set(sides).size!==ds.length)return
+   place(r,267,222,input,true);port(input,126,222)
+   line(input,126,222,235,222);line(mid,299,222,436,222)
+   for(const [i,d] of ds.entries()){
+     const above=sides[i]<0
+     place(d,436,222+sides[i]*111,above?other(d,mid):mid)
+     line(mid,436,222,436,222+sides[i]*79)
+   }
+   if(wires.get(mid).role==='out'){port(mid,578,222);line(mid,436,222,578,222)}
+   else name(r,r.n.indexOf(mid),361,208)
+   if(ds.length===2||wires.get(mid).role)dot(mid,436,222)
+   return finish(704,444)
+ }
+ const rest=new Set(ds),row=r.n.some(k=>railSide(k)<0)?205:130
+ let n=input,x=126
+ port(n,x,row)
+ while(rest.size){
+   const items=[...rest].filter(d=>d.n.includes(n))
+   if(items.length!==1)return
+   const [d]=items,next=other(d,n)
+   if(railSide(next)||wires.get(n).pins.length>2)return
+   place(d,x+134,row,n,true);line(n,x,row,x+102,row)
+   if(n!==input)name(d,d.n.indexOf(n),x+51,row-15)
+   n=next;x+=166;rest.delete(d)
+ }
+ const dir=railSide(other(r,n)),bus=x+98
+ if(!dir||wires.get(n).role&&wires.get(n).role!=='out')return
+ wires.get(n).role='out'
+ place(r,bus,row+dir*103,dir<0?other(r,n):n)
+ line(n,x,row,bus+126,row);dot(n,bus,row)
+ line(n,bus,row,bus,row+dir*71);port(n,bus+126,row)
+ return finish(bus+251,335)
+}
+
+// Walk the forward path and the return independently. Only place complete
+// partitions so a matched core never suppresses an additional pin or device.
+function linearStageArrangement(scene,terminate){
+ const ps=scene.cells.map(c=>c.p)
+ if(!ps.some(p=>p.t==='E'||p.t==='Q')||ps.some(p=>!'VRCQE'.includes(p.t)))return
+ const {wires,positions,place,line,dot,port,name,finish}=patternCanvas(scene,terminate)
+ const one=arr=>arr.length===1?arr[0]:null
+ const other=(p,n)=>p?.n[0]===n?p.n[1]:p?.n[1]===n?p.n[0]:null
+ const between=(type,a,b)=>one(ps.filter(p=>p.t===type&&other(p,a)===b))
+ const branch=(type,a,f)=>one(ps.filter(p=>p.t===type&&other(p,a)&&f(other(p,a))))
+ const grounded=n=>wires.get(n)?.flags&&railSide(n)===1
+ const source=one(ps.filter(p=>p.t==='V'&&grounded(p.n[1])&&!wires.get(p.n[0]).flags))
+ if(!source)return
+ const [input,ground]=source.n
+ const inputR=branch('R',input,n=>!wires.get(n).flags),next=other(inputR,input)
+ if(!next)return
+ function feed(y,x){
+   const role=wires.get(input).role
+   place(source,206,y+110,input)
+   line(input,206,y+78,206,y,x-32,y)
+   if(role){port(input,126,y);line(input,126,y,206,y);dot(input,206,y)}
+   place(inputR,x,y,input,true)
+ }
+ function side(p,i,dir){
+   const c=positions.get(p.id)
+   Object.assign(c.pins[i],{side:dir,px:c.x+dir*32,py:c.y})
+ }
+ const transistor=one(ps.filter(p=>p.t==='Q'))
+ if(transistor){
+   if(transistor.n.length!==3)return
+   const [collector,base,emitter]=transistor.n
+   const supply=one(ps.filter(p=>p.t==='V'&&grounded(p.n[1])&&wires.get(p.n[0]).flags))
+   if(!supply||supply.n[1]!==ground)return
+   const high=supply.n[0],bias=between('R',high,base),pull=between('R',base,ground)
+   const couple=between('C',next,base),load=between('R',high,collector)
+   const outC=branch('C',collector,n=>!!between('R',n,ground)),out=other(outC,collector)
+   const outR=between('R',out,ground)
+   const degen=branch('R',emitter,n=>!!between('R',n,ground)),tap=other(degen,emitter)
+   const shunt=between('R',tap,ground),bypass=between('C',tap,ground)
+   if(![bias,pull,couple,load,outC,outR,degen,shunt].every(Boolean))return
+   if(new Set([high,input,next,base,collector,emitter,tap,out,ground]).size!==9)return
+   feed(350,356);place(supply,206,118,high)
+   place(couple,516,350,next,true)
+   line(next,388,350,484,350);name(couple,couple.n.indexOf(next),436,332)
+   place(bias,666,178,high);place(pull,666,510,base)
+   line(base,666,210,666,350,666,478);dot(base,666,350)
+   place(transistor,920,350,collector);side(transistor,1,-1)
+   line(base,548,350,888,350);name(transistor,1,773,333)
+   place(load,920,118,high)
+   line(collector,920,150,920,318);dot(collector,920,222)
+   line(collector,920,222,1180,222,1180,318);name(transistor,0,1050,205)
+   place(outC,1180,350,collector);place(outR,1180,542,out)
+   line(out,1180,382,1180,510);name(outC,outC.n.indexOf(out),1215,445)
+   if(wires.get(out).role==='out'){port(out,1320,445);line(out,1180,445,1320,445);dot(out,1180,445)}
+   place(degen,920,470,emitter)
+   line(emitter,920,382,920,438);name(transistor,2,963,412)
+   place(shunt,920,660,tap)
+   line(tap,920,502,920,628);name(shunt,shunt.n.indexOf(tap),1001,546)
+   if(bypass){
+     place(bypass,1068,660,tap)
+     line(tap,920,562,1068,562,1068,628);dot(tap,920,562)
+   }
+   return finish(wires.get(out).role?1440:1320,774)
+ }
+ // A differential VCVS, a shunt pole and a grounded-control buffer.
+ const gain=one(ps.filter(p=>p.t==='E'&&p.n[2]===next&&p.n[1]===ground))
+ const buffer=one(ps.filter(p=>p.t==='E'&&p.n[3]===ground&&p.n[1]===ground))
+ if(!gain||!buffer||gain===buffer)return
+ const [drive,,,feedback]=gain.n,[buffered,,pole]=buffer.n
+ const inC=between('C',next,ground),inR=between('R',next,feedback)
+ const poleR=between('R',drive,pole),poleC=between('C',pole,ground)
+ const outR=branch('R',buffered,n=>!!between('R',n,feedback)),out=other(outR,buffered)
+ const fbR=between('R',out,feedback),fbG=between('R',feedback,ground)
+ if(![inC,inR,poleR,poleC,outR,fbR,fbG].every(Boolean))return
+ if(new Set([input,next,feedback,ground,drive,pole,buffered,out]).size!==8)return
+ feed(290,338)
+ place(inC,432,422,next);place(inR,566,458,next)
+ line(next,370,290,678,290)
+ line(next,432,290,432,390);dot(next,432,290)
+ line(next,566,290,566,426);dot(next,566,290)
+ name(gain,2,622,273)
+ for(const [p,x] of [[gain,710],[buffer,1140]]){
+   place(p,x,290,p.n[0]);side(p,2,-1);side(p,3,1)
+ }
+ place(poleR,824,130,drive,true)
+ line(drive,710,258,710,130,792,130);name(gain,0,668,190)
+ place(poleC,954,290,pole)
+ line(pole,856,130,1046,130,1046,290,1108,290)
+ line(pole,954,130,954,258);dot(pole,954,130)
+ name(buffer,2,995,113)
+ place(outR,1350,263,buffered)
+ line(buffered,1140,258,1140,130,1350,130,1350,231);name(buffer,0,1245,113)
+ place(fbR,1350,478,out)
+ line(out,1350,295,1350,446)
+ if(wires.get(out).role==='out'){port(out,1480,370);line(out,1350,370,1480,370);dot(out,1350,370)}
+ else name(fbR,fbR.n.indexOf(out),1390,370)
+ place(fbG,825,680,feedback)
+ line(feedback,1350,510,1350,578,566,578,566,490)
+ line(feedback,742,290,825,290,825,578,825,648);dot(feedback,825,578)
+ name(gain,3,1100,561)
+ return finish(wires.get(out).role?1600:1482,800)
+}
+
+// Mixed linear stages also have private passive chains and banks. Assign
+// adjacent cells as a unit, keeping active devices and all taps separate.
+function linearBanks(cells){
+ if(cells.length>24||!cells.some(c=>'QE'.includes(c.p.t))||
+    cells.some(c=>c.p.members||!'QEIVRCL'.includes(c.p.t)))return
+ const parts=cells.map(c=>c.p),byPart=new Map(cells.map(c=>[c.p,c]))
+ const motifs=physicalMotifs(parts).filter(m=>m.chain||m.parallel)
+ if(!motifs.length)return
+ const blocks=[],taken=new Set()
+ for(const m of motifs){
+   const group=(m.chain||m.parallel).map(p=>byPart.get(p))
+   if(group.some(c=>taken.has(c)))return
+   for(const c of group)taken.add(c)
+   const end=(c,n)=>c.pins.find(t=>t.wire.n!==n).wire
+   const [first,last]=m.chain?[end(group[0],m.nets[0]),end(group.at(-1),m.nets.at(-1))]:group[0].pins.map(t=>t.wire)
+   const invert=railSide(first.n)===1||railSide(last.n)===-1||last.role==='in'
+   if(invert)group.reverse()
+   let top=invert?last:first
+   for(const c of group){
+     c.stackFlip=c.pins[0].wire!==top
+     if(m.chain)top=end(c,top.n)
+   }
+   blocks.push({group,width:m.chain?1:group.length,height:m.chain?group.length:1})
+ }
+ for(const c of cells)if(!taken.has(c))blocks.push({group:[c],width:1,height:1})
+ const nets=b=>[...new Set(b.group.flatMap(c=>c.pins.map(t=>t.wire)))].filter(w=>!w.flags)
+ const ranks=new Map()
+ for(const b of blocks)for(const w of nets(b))if(w.role==='in'||b.group[0].p.t==='V')ranks.set(w,0)
+ const depth=b=>Math.min(...nets(b).map(n=>ranks.get(n)??30))
+ for(let i=0;i<blocks.length;i++)for(const b of blocks){
+   const d=depth(b)
+   for(const n of nets(b))if(d+1<(ranks.get(n)??30))ranks.set(n,d+1)
+ }
+ const rank=b=>b.group[0].p.t==='V'?-1:depth(b)
+ blocks.sort((a,b)=>rank(a)-rank(b)||a.group[0].col-b.group[0].col)
+ const rows=Math.max(2,...blocks.map(b=>b.height),Math.ceil(Math.sqrt(cells.length/2)))
+ let cols=0,row=0,width=0
+ for(const b of blocks){
+   if(row+b.height>rows){row=0;cols+=width;width=0}
+   b.group.forEach((c,i)=>Object.assign(c,{col:cols+i%b.width,row:row+Math.floor(i/b.width)}))
+   row+=b.height;width=Math.max(width,b.width)
+ }
+ return {cols:cols+width,rows}
+}
+
+// Walk outward from two shared sources. Require the entire input, bias,
+// load and optional output stage to match before changing the drawing.
+function mirrorPairArrangement(scene,terminate){
+ const ps=scene.cells.map(c=>c.p),mos=ps.filter(p=>p.mos)
+ if(mos.length<2||ps.some(p=>!['R','C','V','I','M'].includes(p.t)))return
+ const between=(p,u,v)=>p.n.length===2&&p.n.includes(u)&&p.n.includes(v)
+ const unique=a=>a.length===1?a[0]:null
+ const source=unique(ps.filter(p=>p.t==='I'))
+ if(!source&&ps.some(p=>p.t==='I'))return
+ const inputs=mos.filter(p=>!railSide(p.n[2]))
+ if(inputs.length!==2)return
+ const type=inputs[0].mos,up=type==='P',common=inputs[0].n[2],returnRail=inputs[0].n[3]
+ if(railSide(returnRail)!==(up?-1:1)||inputs.some(p=>p.n[2]!==common||p.mos!==type||p.n[3]!==returnRail))return
+ const supply=unique(scene.routes.filter(w=>w.flags&&railSide(w.n)===(up?1:-1)))?.n
+ if(!supply)return
+ const high=up?returnRail:supply,low=up?supply:returnRail
+ const drivers=inputs.map(t=>unique(ps.filter(p=>p!==t&&(
+   p.t==='R'&&between(p,t.n[0],supply)||p.mos&&p.mos!==type&&p.n[0]===t.n[0]&&p.n[2]===supply&&p.n[3]===supply
+ ))))
+ if(!drivers.every(Boolean)||drivers[0].t!==drivers[1].t)return
+ const active=drivers[0].t==='M'
+ const buffer=mos.filter(p=>!inputs.includes(p)&&!drivers.includes(p)&&inputs.some(q=>q.n[0]===p.n[1]))
+ const ref=active?drivers.find(p=>p.n[0]===p.n[1])?.n[1]:inputs.find(p=>p.n[0]!==buffer[0]?.n[1])?.n[0]
+ if(inputs[1].n[0]===ref){inputs.reverse();drivers.reverse()}
+ const node=inputs[1].n[0],gates=inputs.map(p=>p.n[1]),signals=[common,ref,node,...gates]
+ const alternate=active&&drivers[1].n[1]!==ref
+ if(active&&(drivers[0].n[1]!==ref||alternate&&!gates.includes(drivers[1].n[1])))return
+ if(inputs[0].n[0]!==ref||new Set(signals).size!==5||signals.some(n=>railSide(n)))return
+ const out=buffer.length?buffer[0].n[0]:node
+ if(buffer.length){
+   if(signals.includes(out)||railSide(out)||buffer.length!==2||buffer[0].mos===buffer[1].mos)return
+   if(buffer.some(p=>p.n[0]!==out||p.n[1]!==node||p.n[2]!==p.n[3]||p.n[2]!== (p.mos==='P'?high:low)))return
+ }
+ const remaining=mos.filter(p=>!inputs.includes(p)&&!drivers.includes(p)&&!buffer.includes(p))
+ const tail=remaining.find(p=>p.n[0]===common),diode=remaining.find(p=>p.n[0]===p.n[1])
+ let biasGate
+ if(tail){
+   const gate=tail.n[1]
+   if(remaining.some(p=>p.mos!==type||p.n[2]!==returnRail||p.n[3]!==returnRail))return
+   if(railSide(gate)||[...signals,out].includes(gate))return
+   if(diode){
+     if(remaining.length!==2||tail===diode||diode.n[0]!==gate||!source||!between(source,supply,gate))return
+   }else{
+     if(remaining.length!==1||source)return
+     const controls=ps.filter(p=>p.t==='V'&&between(p,gate,low))
+     if(controls.length>1)return
+     biasGate=controls[0]
+   }
+ }else if(remaining.length||!source||!between(source,common,returnRail))return
+ const extra=ps.filter(p=>!p.mos&&p!==source&&p!==biasGate&&!drivers.includes(p)),bias=extra.filter(p=>p.t==='V'&&between(p,high,low))
+ const vs=gates.map(g=>extra.filter(p=>p.t==='V'&&between(p,g,low)))
+ const loads=extra.filter(p=>['R','C'].includes(p.t)&&(between(p,out,low)||between(p,out,high)))
+ const shunts=extra.filter(p=>p.t==='C'&&between(p,ref,returnRail))
+ if([...vs,bias,shunts].some(a=>a.length>1)||loads.length>3||bias.length+vs.flat().length+loads.length+shunts.length!==extra.length)return
+ const {place,line,dot,port,name,wires,finish}=patternCanvas(scene,terminate)
+ const height=tail?948:740,Y=v=>up?height-v:v,L=410,R=700,mid=(L+R)/2
+ if(bias.length)place(bias[0],210,Y(123),high)
+ for(const [i,x] of [L,R].entries()){
+   const [load,p,g]=[drivers[i],inputs[i],gates[i]],node=p.n[0],row=i?510:360
+   place(load,x,Y(123),up?node:supply)
+   place(p,x,Y(360),up?common:node)
+   line(node,x,Y(155),x,Y(328))
+   line(common,x,Y(392),x,Y(562))
+   const role=wires.get(g).role,start=vs[i].length?218:126
+   if(role){if(role==='out')return;port(g,126,Y(row))}
+   if(vs[i].length){
+     place(vs[i][0],start,Y(row)+70,g)
+     line(g,start,Y(row)+38,start,Y(row))
+     if(role)dot(g,start,Y(row))
+   }else if(!role)return
+   const gx=i?x-75:x-32
+   line(g,role?126:start,Y(row),gx,Y(row),gx,Y(360),x-32,Y(360))
+   if(!role||i)name(p,1,i?526:alternate?262:296,Y(row)-14)
+ }
+ if(active){
+   line(ref,L-32,Y(123),L-90,Y(123),L-90,Y(214),L,Y(214))
+   dot(ref,L,Y(214))
+   // A load gate can be driven by an input instead of the reference.
+   // Draw its own branch, without suggesting a mirror tie.
+   if(alternate){
+     const g=drivers[1].n[1],x=g===gates[0]?L-105:R-75
+     line(g,x,Y(360),x,Y(274),R-90,Y(274),R-90,Y(123),R-32,Y(123))
+     dot(g,x,Y(360))
+     name(drivers[0],0,L-45,Y(214)-14)
+   }else{
+     line(ref,L,Y(214),R-90,Y(214),R-90,Y(123),R-32,Y(123))
+     name(drivers[0],0,527,Y(214)-14)
+   }
+ }
+ if(shunts.length){
+   place(shunts[0],L+150,Y(360),up?returnRail:ref)
+   line(ref,L,Y(260),L+150,Y(260),L+150,Y(328));dot(ref,L,Y(260))
+   if(!active)name(inputs[0],0,L+66,Y(260)-14)
+ }else if(!active)name(inputs[0],0,L+44,Y(233))
+ line(common,L,Y(562),R,Y(562));dot(common,mid,Y(562))
+ if(tail){
+   const x=220,g=tail.n[1]
+   line(common,mid,Y(562),mid,Y(768))
+   place(tail,mid,Y(800),up?returnRail:common)
+   if(diode){
+     place(diode,x,Y(800),up?returnRail:g)
+     place(source,x,Y(638),up?g:supply)
+     line(g,x,Y(670),x,Y(768))
+     line(g,x-32,Y(800),x-77,Y(800),x-77,Y(716),x,Y(716),mid-80,Y(716),mid-80,Y(800),mid-32,Y(800))
+     dot(g,x,Y(716));name(diode,1,350,Y(716)-14)
+   }else{
+     const role=wires.get(g).role
+     if(role==='out'||(!role&&!biasGate))return
+     if(role)port(g,126,Y(800))
+     if(biasGate){
+       place(biasGate,x,Y(800)+64,g)
+       line(g,x,Y(800),x,Y(800)+32)
+       name(tail,1,350,Y(800)-14)
+       if(role)dot(g,x,Y(800))
+     }
+     line(g,role?126:x,Y(800),mid-32,Y(800))
+   }
+ }else{
+   line(common,mid,Y(562),mid,Y(612))
+   place(source,mid,Y(644),up?returnRail:common)
+ }
+ name(inputs[0],2,mid+62,Y(562)-14)
+ const start=buffer.length?R+250:R,level=Y(260)
+ if(buffer.length){
+   const gate=start-85
+   for(const p of buffer){
+     const upper=p.mos==='P',y=level+(upper?-80:80)
+     place(p,start,y,upper?high:out)
+     line(node,gate,y,start-32,y)
+   }
+   line(node,gate,level-80,gate,level+80)
+   line(node,R,level,gate,level)
+   dot(node,gate,level);dot(node,R,level)
+   name(buffer[0],1,R+75,level-14)
+   line(out,start,level-48,start,level+48)
+ }
+ const right=start+140+150*loads.length
+ const exposed=wires.get(out).role
+ if(exposed&&exposed!=='out')return
+ const tip=exposed?right:loads.length?right-140:start
+ if(tip>start){line(out,start,level,tip,level);dot(out,start,level)}
+ if(exposed)port(out,tip,Y(260));else name(buffer[0]||inputs[1],0,start+58,level-14)
+ for(const [i,load] of loads.entries()){
+   const x=start+150*(i+1)
+   const down=load.n.includes(low)
+   place(load,x,Y(260)+(down?100:-100),down?out:high)
+   line(out,x,Y(260),x,Y(260)+(down?68:-68));if(x<tip)dot(out,x,Y(260))
+ }
+ return finish(right+123,height)
+}
+
 // Regenerative comparator. Match reciprocal pull-up/pull-down arms first,
 // then walk the reset gates back to the precharge and tail-controlled input
 // pair. The two switch banks may have different multiplicities.
 function regenArrangement(scene,motifs,terminate){
- const pair=motifs.filter(m=>m.arms)
- if(pair.length!==1||scene.cells.some(c=>!c.p.mos))return
+ const devices=scene.cells.map(c=>c.p),all=devices.filter(p=>p.mos),loads=devices.filter(p=>!p.mos)
+ if(loads.some(p=>!['C','R'].includes(p.t)))return
+ const pair=(loads.length?physicalMotifs(all):motifs).filter(m=>m.arms)
+ if(pair.length!==1)return
  const [u,v]=pair[0].arms,upper=u.high,low=u.low
  if(railSide(upper)||railSide(low)!==1)return
- const all=scene.cells.map(c=>c.p)
+ // A capacitive or resistive load is a terminal branch, not a new stage.
+ if(loads.some(p=>!p.n.includes(low)||![u,v].some(a=>p.n.includes(a.out))))return
+ const width=Math.max(...[u,v].map(a=>loads.filter(p=>p.n.includes(a.out)).length))
+ if(width>3)return
  const reg=all.filter(p=>p.mos==='P'&&p.n[0]===upper&&railSide(p.n[2])===-1)
  if(!reg.length||reg.length>3)return
  const clkB=reg[0].n[1],high=reg[0].n[2]
@@ -2093,14 +2901,14 @@ function regenArrangement(scene,motifs,terminate){
    line(gate,feed,y+dir*45,pins.at(-1)-64,y+dir*45)
    return pins
  }
- const coreX=1040,gateX=900,branchX=1190
+ const coreX=1040,gateX=900,resetX=1210,branchX=1320,right=1510+width*138
  const up=bank(reg,coreX,87,upper,clkB,high,1,125)
  port(clkB,125,132)
- line(upper,Math.min(up[0],coreX),147,1300,147,1300,627,coreX,627,coreX,646)
+ line(upper,Math.max(up.at(-1),coreX),147,720,147,720,657,coreX,657,coreX,676)
  line(upper,coreX,147,coreX,212)
- dot(upper,coreX,147)
- if(up.length>1)dot(upper,up.at(-1),147)
- name(reg[0],0,1220,132,126)
+ if(up.length!==3)dot(upper,coreX,147)
+ if(up.length>1)dot(upper,up[0],147)
+ name(reg[0],0,802,165,126)
  const down=bank(sw,414,843,tail,clk,low,-1,172)
  const ctl=199
  port(clk,125,ctl)
@@ -2111,35 +2919,43 @@ function regenArrangement(scene,motifs,terminate){
  for(const x of new Set([310,518,...down]))if(x>lo&&x<hi&&!down.slice(1,-1).includes(x))dot(tail,x,783)
  name(sw[0],0,414,767,144)
  for(const [i,a] of arms.entries()){
-   const other=arms[1-i],x=i?518:310,y=314+434*i,j=i?606:456
-   const yTap=i?384:486
+   const x=i?518:310,y=314+464*i,j=i?614:478
+   const yTap=i?384:456
    place(a.pre,x,291,high);place(a.signal,x,644,a.tap)
    line(a.tap,x,323,x,612)
    line(clk,x-68,ctl,x-68,291,x-32,291)
    if(!i)dot(clk,x-68,ctl)
    port(a.tap,125,yTap)
    line(a.tap,125,yTap,x,yTap);dot(a.tap,x,yTap)
-   if(i)line(a.tap,x,yTap,740,yTap)
-   else line(a.tap,x,yTap,633,yTap,633,818,740,818)
+   const track=resetX-64,lane=y+158
+   if(i)line(a.tap,x,yTap,633,yTap,633,lane,track,lane)
+   else line(a.tap,x,yTap,track,yTap)
+   line(a.tap,track,i?lane:yTap,track,y+70,resetX-32,y+70)
    const inputY=i?703:644
    port(a.inputGate,125,inputY)
    if(!i)line(a.inputGate,125,inputY,x-32,inputY)
    else line(a.inputGate,125,inputY,x-76,inputY,x-76,644,x-32,644)
    line(tail,x,676,x,783)
    name(a.pre,0,i?632:575,yTap-14)
-   // Each reset FET taps the same node as the opposing gate column.
-   place(other.reset,772,y+70,other.out)
-   line(other.out,772,y+38,772,y,gateX,y);dot(other.out,gateX,y)
-   name(other.reset,0,836,y-15)
+   // Keep each reset beside the pull-down it parallels. Route the
+   // independent gate wire below that row, outside the crossed returns.
+   place(a.reset,resetX,y+70,a.out)
+   line(a.out,resetX,y+38,resetX,y);dot(a.out,resetX,y)
+   name(a.reset,1,1100,i?lane-14:yTap-14)
+   for(const [k,p] of loads.filter(p=>p.n.includes(a.out)).entries()){
+     const xx=branchX+124+138*k
+     place(p,xx,y+70,a.out)
+     line(a.out,xx,y+38,xx,y);dot(a.out,xx,y)
+   }
    place(a.p,coreX,y-70,upper);place(a.n,coreX,y+70,a.out)
    line(a.input,gateX,j,gateX,y+(i?70:-70),coreX-32,y+(i?70:-70))
    line(a.input,gateX,y+(i?-70:70),coreX-32,y+(i?-70:70));dot(a.input,gateX,y+(i?-70:70))
    line(a.out,coreX,y-38,coreX,y+38);dot(a.out,coreX,y)
-   line(a.out,coreX,y,1395,y);port(a.out,1395,y)
-   line(a.out,branchX,y,branchX,j,gateX,1062-j);dot(a.out,branchX,y)
+   line(a.out,coreX,y,right,y);port(a.out,right,y)
+   line(a.out,branchX,y,branchX,j,gateX,1092-j);dot(a.out,branchX,y)
    name(a.p,a.p.n[0]===a.out?0:2,1115,y-15)
  }
- return finish(1510,949)
+ return finish(right+115,967)
 }
 
 // Find a differential sampled-capacitor network by following the two
@@ -2690,6 +3506,223 @@ function hardDigital(scene,terminate){
  if(driver&&pass.length===2&&inv.length===5)return storage(driver)
 }
 
+// Separate regenerative cells at the diffusion boundary. Control lines may
+// span cells. Never treat a shared storage/bit node as two independent nets.
+function memoryBanks(scene,terminate){
+ const ps=scene.cells.map(c=>c.p),mos=ps.filter(p=>p.mos),loads=ps.filter(p=>!p.mos)
+ if(!mos.length||loads.some(p=>!['R','C'].includes(p.t)||p.n.length!==2))return
+ const motifs=physicalMotifs(mos),pairs=motifs.filter(m=>m.arms)
+ if(!pairs.length||pairs.length===1&&!loads.length&&!pairs[0].arms.some(a=>scene.wires.get(a.out)?.role&&scene.wires.get(a.out).pins.filter(t=>t.i===1).length>2)||pairs.length>8)return
+ const banks=[],unassigned=new Set(ps)
+ const {wires,place,line,dot,port,name,finish}=patternCanvas(scene,terminate)
+ for(const pair of pairs){
+   const group=pair.arms.flatMap(a=>[a.p,a.n])
+   const signals=new Set(pair.arms.map(a=>a.out))
+   // Follow a shared footer, access switches and cascaded output inverters.
+   let size=0
+   while(size!==signals.size){
+     size=signals.size
+     for(const p of mos)if(signals.has(p.n[0])||signals.has(p.n[2])||signals.has(p.n[1])){
+       if(!group.includes(p))group.push(p)
+       for(const n of [p.n[0],p.n[2]])if(!railSide(n))signals.add(n)
+     }
+   }
+   if(group.some(p=>!unassigned.delete(p)))return
+   const core=differentialCore(group,physicalMotifs(group))
+   if(!core)return
+   const {arms,low,en}=core
+   if(banks.length&&banks[0].en!==en)return
+   for(const arm of arms){
+     const out=arm.chain.at(-1)?.out||arm.out
+     arm.loads=loads.filter(p=>p.n.includes(out)&&p.n.includes(low))
+     if(arm.loads.some(p=>!unassigned.delete(p)))return
+     if(arm.bit&&wires.get(arm.bit).role==='out')return
+     if(wires.get(out).role&&wires.get(out).role!=='out')return
+   }
+   banks.push(core)
+ }
+ if(unassigned.size)return
+ const en=banks[0].en
+ if(en&&wires.get(en).role==='out')return
+ const pitch=900+Math.max(...banks.flatMap(b=>b.arms.map(a=>200*a.chain.length+158*a.loads.length)))
+ const pad=72,cols=Math.ceil(Math.sqrt(banks.length*680/pitch))
+ // Keep each bank in one intact column with a dedicated common control.
+ let width=0,height=0
+ for(const [k,{arms,tail,footer,high}] of banks.entries()){
+   const dx=(k%cols)*pitch,dy=pad+Math.floor(k/cols)*918
+   const x=dx+500,g=x-136,r=x+135,ctrl=dx+144
+   width=Math.max(width,dx+pitch);height=Math.max(height,dy+(footer?918:820))
+   if(en){
+     if(!arms[0].pass||!arms[1].pass)return
+     if(!k&&wires.get(en).role)port(en,102,28)
+     if(!k&&wires.get(en).role)line(en,102,28,ctrl,28)
+     if(k<cols-1){line(en,ctrl,28,ctrl+pitch,28);if(k||wires.get(en).role)dot(en,ctrl,28)}
+     const end=dy+(footer?824:682)
+     const next=k+cols<banks.length
+     line(en,ctrl,k<cols?28:dy-918+(banks[k-cols].footer?824:682),ctrl,end)
+     dot(en,ctrl,dy+114)
+     if(footer||next)dot(en,ctrl,dy+682)
+     if(footer){line(en,ctrl,end,x-32,end);if(next)dot(en,ctrl,end)}
+   }
+   for(const [i,a] of arms.entries()){
+     const y=dy+188+420*i,b=arms[1-i],edge=dy+(i?464:332)
+     place(a.p,x,y-74,high);place(a.n,x,y+74,a.out)
+     line(a.out,x,y-42,x,y+42);dot(a.out,x,y)
+     line(a.out,x,y,r,y,r,edge,g,dy+(i?332:464))
+     line(a.input,g,edge,g,y+(i?74:-74),x-32,y+(i?74:-74))
+     line(a.input,g,y+(i?-74:74),x-32,y+(i?-74:74));dot(a.input,g,y+(i?-74:74))
+     name(a.p,a.p.n[0]===a.out?0:2,x+65,y-16)
+     if(b.pass){
+       const s=i?1:-1
+       place(b.pass,dx+244,y+s*74,i?a.input:b.bit)
+       line(en,ctrl,y+s*74,dx+212,y+s*74)
+       line(a.input,dx+244,y+s*42,dx+244,y,g,y);dot(a.input,g,y)
+       const by=y+s*138
+       line(b.bit,dx+244,y+s*106,dx+244,by)
+       if(wires.get(b.bit).role){line(b.bit,dx+244,by,dx+102,by);port(b.bit,dx+102,by)}
+       else name(b.pass,b.pass.n[0]===b.bit?0:2,dx+244,by+s*16)
+       name(b.pass,b.pass.n[0]===a.input?0:2,dx+303,y-16)
+     }else name(a.p,1,g-62,y)
+     let from=r,n=a.out
+     for(const [j,c] of a.chain.entries()){
+       const u=r+232+j*200
+       place(c.p,u,y-74,high);place(c.n,u,y+74,c.out)
+       if(wires.get(n).role){
+         if(wires.get(n).role!=='out')return
+         // Carry a tapped internal output around the following inverter.
+         const v=y+(i?162:-162),tap=u-126
+         line(n,tap,y,tap,v,u+110,v);dot(n,tap,y)
+         port(n,u+110,v)
+       }
+       line(n,from,y,u-82,y);dot(n,from,y)
+       line(n,u-32,y-74,u-82,y-74,u-82,y+74,u-32,y+74);dot(n,u-82,y)
+       line(c.out,u,y-42,u,y+42)
+       from=u;n=c.out
+       if(j+1<a.chain.length||!wires.get(n).role)name(c.p,c.p.n[0]===n?0:2,u+65,y-16)
+     }
+     const out=wires.get(n).role
+     if(out||a.loads.length){
+       dot(n,from,y)
+       const end=from+a.loads.length*158+(out?120:0)
+       line(n,from,y,end,y)
+       if(out)port(n,end,y)
+       for(const [j,p] of a.loads.entries()){
+         const u=from+(j+1)*158
+         place(p,u,y+96,n);line(n,u,y,u,y+64)
+         if(u<end)dot(n,u,y)
+       }
+     }
+   }
+   if(footer){
+     place(footer,x,dy+824,tail)
+     line(tail,x,dy+294,x,dy+312,x+214,dy+312,x+214,dy+752,x,dy+752)
+     line(tail,x,dy+714,x,dy+792);dot(tail,x,dy+752)
+     name(footer,footer.n[0]===tail?0:2,x+96,dy+737)
+     name(arms[0].n,arms[0].n.n[0]===tail?0:2,x+86,dy+296)
+   }
+ }
+ return finish(width,height)
+}
+
+
+// Recognize complete small networks before choosing a drawing surface.
+// These diagrams don't add any items or points to the pattern estimator.
+function passiveStructure(ps){
+ if(ps.length!==4&&ps.length!==6)return
+ const src=ps.find(p=>p.t==='V'&&p.n[1]==='0')
+ if(!src||railSide(src.n[0]))return
+ const drive=src.n[0],rs=ps.filter(p=>p.t==='R'&&p.n[0]!==p.n[1])
+ const between=(u,v)=>rs.find(p=>p.n.includes(u)&&p.n.includes(v))
+ if(rs.length===2){
+   const amp=ps.find(p=>p.t==='E'&&p.n.length===4&&p.n[1]==='0'&&p.n[2]===drive)
+   if(!amp)return
+   const [out,,,fb]=amp.n,feed=between(fb,out),shunt=between(fb,'0')
+   if(new Set([out,drive,fb,'0']).size===4&&!railSide(out)&&!railSide(fb)&&feed&&shunt)return {src,drive,amp,out,fb,feed,shunt}
+ }
+ if(rs.length!==5)return
+ const nets=new Set(rs.flatMap(p=>p.n))
+ nets.delete('0');nets.delete(drive)
+ const [a,b]=nets
+ if(nets.size!==2||railSide(a)||railSide(b))return
+ const branches=[between(drive,a),between(a,'0'),between(drive,b),between(b,'0'),between(a,b)]
+ if(branches.every(Boolean)&&new Set(branches).size===5)return {src,drive,a,b,branches}
+}
+function biasArrangement(base,terminate){
+ const ps=base.cells.map(c=>c.p),network=passiveStructure(ps)
+ const bank=ps.filter(p=>p.mos)
+ if(!network&&bank.length<3)return
+ const {positions,wires,place,line,dot,port,name,finish}=patternCanvas(base,terminate)
+ if(network){
+   const {src,drive,amp,out,fb,feed,shunt,a,b,branches}=network
+   if(amp){
+     place(src,232,348,drive);place(amp,458,234,out)
+     place(feed,704,154,out);place(shunt,704,348,fb)
+     // The controlling positive and negative terminals remain on the
+     // left and right. The dependent output retains its two vertical pins.
+     for(const [i,side] of [[2,-1],[3,1]])Object.assign(positions.get(amp.id).pins[i],{side,px:458+32*side,py:234})
+     const input=!!wires.get(drive).role,output=!!wires.get(out).role
+     line(drive,232,316,232,234,426,234)
+     if(input){line(drive,122,234,232,234);dot(drive,232,234);port(drive,122,234)}
+     else name(src,0,300,217)
+     line(out,458,202,458,74,704,74,704,122)
+     if(output){line(out,704,74,850,74);dot(out,704,74);port(out,850,74)}
+     else name(amp,0,570,58)
+     line(fb,490,234,704,234);line(fb,704,186,704,316);dot(fb,704,234)
+     name(amp,3,598,217)
+     return finish(990,466)
+   }
+   place(src,156,230,drive)
+   line(drive,156,198,156,66,766,66,766,108)
+   line(drive,414,66,414,108);dot(drive,414,66)
+   name(src,0,265,50)
+   if(wires.get(drive).role){
+     line(drive,156,66,104,66);dot(drive,156,66);port(drive,104,66)
+   }
+   for(const [i,n] of [a,b].entries()){
+     const x=i?766:414
+     place(branches[2*i],x,140,drive);place(branches[2*i+1],x,320,n)
+     line(n,x,172,x,288);dot(n,x,230)
+     line(n,x,230,590+(i?32:-32),230);name(branches[2*i],branches[2*i].n.indexOf(n),x+(i?-71:71),212)
+     if(wires.get(n).role){
+       const u=x+(i?120:-120)
+       line(n,x,230,u,230);port(n,u,230)
+     }
+   }
+   place(branches[4],590,230,a,true)
+   return finish(1012,430)
+ }
+ // A diode-connected reference and any number of parallel copy branches
+ // each require their own load and a common gate and source domain.
+ const [,gate,sourceRail]=bank[0].n,pmos=bank[0].mos==='P'
+ if(railSide(sourceRail)!==(pmos?-1:1)||railSide(gate)||bank.some(p=>p.mos!==bank[0].mos||p.n[1]!==gate||p.n[2]!==sourceRail||p.n[3]!==sourceRail||railSide(p.n[0])))return
+ const reference=bank.find(p=>p.n[0]===gate)
+ if(!reference||new Set(bank.map(p=>p.n[0])).size!==bank.length)return
+ const src=ps.filter(p=>p.t==='V')
+ if(src.length>1||ps.length!==bank.length*2+src.length)return
+ const ordered=[reference,...bank.filter(p=>p!==reference)],loads=ordered.map(p=>ps.find(q=>(q.t==='R'||q.t==='I')&&q.n.includes(p.n[0])))
+ if(loads.some(p=>!p)||new Set(loads).size!==bank.length)return
+ const opposite=loads[0].n.find(n=>n!==gate)
+ const [high,low]=pmos?[sourceRail,opposite]:[opposite,sourceRail]
+ if(railSide(high)!==-1||railSide(low)!==1||loads.some(p=>!p.n.includes(opposite))||src.length&&(src[0].n[0]!==high||src[0].n[1]!==low))return
+ if(src.length)place(src[0],116,224,high)
+ const start=src.length?368:186,step=256
+ for(const [i,p] of ordered.entries()){
+   const x=start+i*step,n=p.n[0]
+   const y=pmos?124:356,bus=pmos?208:272,tap=pmos?270:210
+   place(pmos?p:loads[i],x,124,high);place(pmos?loads[i]:p,x,356,n)
+   line(n,x,156,x,324)
+   if(wires.get(n).role){
+     line(n,x,tap,x+108,tap);dot(n,x,tap);port(n,x+108,tap)
+   }else if(i)name(p,0,x+65,tap)
+   line(gate,x-96,bus,x-96,y,x-32,y)
+   if(i&&i<bank.length-1)dot(gate,x-96,bus)
+ }
+ const bus=pmos?208:272
+ line(gate,start-96,bus,start+(bank.length-1)*step-96,bus)
+ dot(gate,start,bus);name(reference,1,start-52,bus+(pmos?17:-17))
+ return finish(start+(bank.length-1)*step+240,472)
+}
+
 function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=false,frameRoles=null){
  const chain=tree?.children.length>1&&!tree.own.length&&tree.children.every(c=>c.flat.length===tree.children[0].flat.length&&c.flat.length>=8&&c.flat.length<=96&&c.def===tree.children[0].def)&&tree.children.length<=16
  const stride=chain?Math.max(2,Math.round(Math.sqrt(ps.length*1.5)/tree.children.length)):0
@@ -2833,7 +3866,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    }
    if(pairs.length===cols)pairs.forEach((pair,col)=>pair.forEach((c,row)=>Object.assign(c,{row,col})))
  }
- const stacks=!chain&&placeBranches(cells)
+ const stacks=(!chain||N<=120&&ps.every(p=>p.mos))&&(placeBranches(cells)||src!==null&&!scopeNets&&!filterPins&&!frameRoles&&linearBanks(cells))
  if(stacks)({cols,rows}=stacks)
  const routes=[...wires.values()]
  const openSignals=routes.some(w=>w.more&&!w.flags)
@@ -2864,7 +3897,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  // visible connection, including the short lead inside the device.
  if(!filterPins)for(const w of domains)if(w.more&&w.pins.every(t=>t.implicit))w.pins[0].implicit=false
  const hasBulk=cells.some(c=>c.pins[3]?.implicit)
- const denseMOS=N>=12&&N<=48&&cells.every(c=>c.p.mos&&!c.p.members)
+ const denseMOS=N>=12&&(N<=48||stacks?.multiRow)&&cells.every(c=>c.p.mos&&!c.p.members)
  if(denseMOS){
    // Coordinate names from extraction share long prefixes. Use the
    // shortest distinguishing coordinate only at Fit, never as net IDs.
@@ -2881,7 +3914,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
      if(!wires.has(caption)&&group.filter(([,t])=>b===t).length===1)w.fitName=caption
    }
  }
- const spread=denseMOS&&stacks?.ordered
+ const spread=denseMOS&&stacks?.ordered&&!stacks.multiRow
  function terminate(w){
    function line(x,y,u,v){if(x!==u||y!==v)w.lines.push([x,y,u,v])}
    for(const t of w.pins){
@@ -2932,6 +3965,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    c.flip=trans?/^(PNP|PMOS|.*pfet)/i.test(p.v):c.reverse??(p.n.includes('0')&&p.n.length===2?p.n[0]==='0':c.pins[0].wire.mean>c.pins[1].wire.mean)
    const first=railSide(p.n[0]),last=railSide(p.n[trans?2:1])
    if(first||last)c.flip=first?first>0:last<0
+   else if(c.matchPass)c.flip=c.stackFlip
    else if(c.towardRail!==undefined)c.flip=c.towardRail
    else if(c.stackFlip!==undefined)c.flip=c.stackFlip
    for(const t of c.pins){
@@ -3039,7 +4073,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  function finish(){
    const base=incumbent()
    if(src!==null&&!scopeNets&&!filterPins&&!frameRoles&&N<=64){
-     const alternative=regenArrangement(base,motifs,terminate)||sampledArrangement(base,terminate)||(typeof hardDigital==='function'&&hardDigital(base,terminate))
+     const alternative=linearStageArrangement(base,terminate)||diodeNetwork(base,terminate)||reciprocalLayout(base,terminate)||biasArrangement(base,terminate)||memoryBanks(base,terminate)||regenArrangement(base,motifs,terminate)||mirrorPairArrangement(base,terminate)||sampledArrangement(base,terminate)||(typeof hardDigital==='function'&&hardDigital(base,terminate))
      if(alternative)return alternative
    }
    if(!motifs.length||!core)return base
@@ -3415,6 +4449,8 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
    g.strokeStyle=color;g.lineWidth=Math.max(lit?3.4:2.5,1/z)
    g.save();if(c.horizontal)g.rotate(-Math.PI/2);g.scale(1,c.flip?-1:1)
    const types=partPaths(p)
+   // Compensate for the horizontal source rotation so the minus stays level.
+   if(c.horizontal&&p.t==='V')types.V='M0 -32V-20M0 20V32M-5 -9H5M0 -14V-4M0 4V14'
    g.stroke(new Path2D(types[p.t]||'M0 -32V-20L18 0L0 20L-18 0L0 -20M0 20V32'))
    const hiddenBody=c.pins[3]?.implicit&&!showBody
    if(p.n.length===4&&!hiddenBody){g.beginPath();path(p.t==='M'?-7:'EG'.includes(p.t)?18:0,0,32,0);if(!'MQ'.includes(p.t))path(-32,0,-18,0);g.stroke()}
@@ -8414,7 +9450,7 @@ function load(s,name='',mode='reference',bundle=null,keepColors=false){
  const hasStages=!boxes&&stages.size>1&&stages.size<=24&&data.parts.every(p=>p.stage)
  try{
    ref=annotated(data.parts,meta);if(meta.xy.size&&!ref){const msg='Drawing annotations do not match the pins. Showing automatic layout.';data.diagnostics.push({i:0,message:msg});messages+=msg}
-   const physical=!ref&&!hasStages&&data.parts.length<=36&&(data.parts.some(p=>p.t==='M')||data.parts.length>=2&&data.parts.every(p=>'RCL'.includes(p.t))||data.parts.length<=9&&data.parts.some(p=>p.t==='D')&&data.parts.every(p=>'DR'.includes(p.t)))
+   const physical=!ref&&!hasStages&&data.parts.length<=36&&(passiveStructure(data.parts)||data.parts.some(p=>p.t==='M')||data.parts.length>=2&&data.parts.every(p=>'RCL'.includes(p.t))||data.parts.length<=9&&data.parts.some(p=>p.t==='D')&&data.parts.every(p=>'DR'.includes(p.t)))
    result=mode==='flat'||physical||mode==='physical'?Object.assign(wholeCircuit(data.parts,boxes||[],insideScope?scope:null,bundle?.indexed?null:s),{flat:mode==='flat'}):boxes?wholeCircuit(data.parts,boxes,null,s):ref&&mode==='reference'?ref:hasStages?staged(data.parts,meta):(simple?smallRC:layoutCircuit)(data.parts)
    if(mode==='reference'&&meta.xy.size&&!ref)result.fallback='Reference positions did not match the pins. Using automatic placement.'
  }catch(e){return edit(s,'Layout failed. '+e.message)}
