@@ -685,6 +685,11 @@ article section>.bar,#treeNav,#logicBar,#hierarchy,#stages,#markTray{padding:3px
 #summary{font-size:12px;padding:3px 8px}
 #desk,#desk>#stage{min-height:132px}
 #inspect{padding:2px 8px;gap:6px;font-size:13px;flex:none;min-height:0;height:clamp(32px,var(--inspectH,34px),32vh);border:0}
+#quickNets{display:flex;align-items:center;gap:6px;flex:none;max-width:52%;overflow:auto;scrollbar-width:thin;white-space:nowrap}
+#quickNets button{flex:none;max-width:13ch;overflow:hidden;text-overflow:ellipsis}
+#quickNets button[aria-pressed=true]{color:white;background:#00766e;border-color:#00766e}
+#quickNets button:focus-visible{outline:2px solid #d67525;outline-offset:-2px}
+#quickNets:not(:last-child){border-right:1px solid #cad6df;padding-right:8px;margin-right:2px}
 body:has(#inspectResize.adjusted) #inspect{flex-wrap:wrap;white-space:normal;align-content:flex-start}
 footer{margin:0;padding:2px 8px;font-size:12px}
 body:not(.toolsOpen) footer{display:none}
@@ -1915,7 +1920,14 @@ bulkButton.onclick=()=>{
 }
 let paintFrame=0
 function schedulePaint(){
- if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;if(layout?.full)paintWhole()})
+ if(paintFrame)return
+ paintFrame=requestAnimationFrame(()=>{
+   paintFrame=0
+   if(!layout?.full)return
+   // Resolve at paint time so rapid moves coalesce to the latest preview.
+   if(netPreview)paintWhole({...drawingState(),selected:netPreview.selection,group:netPreview.members})
+   else paintWhole()
+ })
 }
 function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,wireColors=coloredNets,deviceColors=coloredParts}=drawingState()){
  const W=svg.clientWidth,H=svg.clientHeight,r=Math.min(devicePixelRatio,2),g=plane.getContext('2d')
@@ -5839,7 +5851,76 @@ function physicalKeys(sel){
  const names=new Set(keys)
  return [...reduction.alias].filter(([,alias])=>names.has(alias)).map(([n])=>n)
 }
+// Quick nets borrow only the drawing portion of selection. Keep the real
+// selection, linked source, history and inspector untouched until click.
+let netPreview=null
+function paintSelection(selected,group){
+ const {kind,key}=selected||{}
+ const ids=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),ns=new Set(kind==='stage'?[]:kind==='net'||kind==='bus'?selectionKeys(selected):group.flatMap(p=>p.n))
+ for(let el of svg.querySelectorAll('[data-part]')){
+  el.classList.toggle('lit',ids.has(el.dataset.part))
+  el.classList.toggle('focused',kind==='part'&&key===el.dataset.part)
+ }
+ for(let el of svg.querySelectorAll('[data-net]'))el.classList.toggle('selected',ns.has(el.dataset.net))
+ return ns
+}
+function previewNet(key,from){
+ const keys=selectionKeys(selected)
+ if(keys.includes(key)||!nets.has(key)){clearPreview();return}
+ if(netPreview?.from===from&&netPreview.selection.key===key)return
+ const selection={kind:'net',key,keys:[...keys,key]}
+ const members=group.length?[...new Set([...group,...nets.get(key)])]:nets.get(key)
+ netPreview={selection,members,from}
+ if(layout.full)schedulePaint()
+ else paintSelection(selection,members)
+}
+function clearPreview(){
+ if(!netPreview)return
+ netPreview=null
+ if(layout.full)schedulePaint()
+ else paintSelection(selected,group)
+}
+function bindQuick(button){
+ const key=button.dataset.net
+ const start=()=>previewNet(key,button)
+ const stop=()=>{if(netPreview?.from===button)clearPreview()}
+ // Replacing a deck under a stationary pointer can fire pointerenter by itself.
+ button.onpointermove=e=>{if(!e.buttons&&e.pointerType!=='touch')start()}
+ button.onfocus=()=>{if(button.matches(':focus-visible'))start()}
+ button.onpointerleave=button.onpointercancel=button.onblur=button.ondragstart=stop
+}
+function renderInspector(html){
+ const bar=$('#inspect'),prior=$('#quickNets')
+ const show=!compact&&!blockMode&&(!selected||selected.kind==='net')
+ // Keep the button targets in the same order and position across clicks.
+ if(show){
+   const keys=selectionKeys(selected),names=[...nets.keys()].slice(0,8)
+   const scroll=prior?.scrollLeft||0
+   bar.innerHTML='<div id="quickNets"><small>Quick nets</small>'+names.map(n=>tag('net',n)).join('')+'</div>'+html
+   const strip=$('#quickNets')
+   for(const button of strip.querySelectorAll('button')){
+     button.setAttribute('aria-pressed',String(keys.includes(button.dataset.net)))
+     button.title=button.dataset.net+' · Shift-click to add or remove'
+     bindQuick(button)
+   }
+   strip.scrollLeft=scroll
+ }else bar.innerHTML=html
+ bar.scrollLeft=0
+}
+window.addEventListener('blur',clearPreview)
+document.addEventListener('visibilitychange',clearPreview)
+// Use the same wire hit as click. Never inspect a device or follow a net on hover.
+svg.addEventListener('pointermove',e=>{
+ if(!selected||selected.kind!=='net'||compact||blockMode||e.pointerType==='touch')return
+ if(drag||e.buttons)return clearPreview()
+ const hit=layout.full?hitPlane(e):null
+ const key=layout.full?(hit?.[0]==='net'?hit[1]:undefined):e.target.closest('[data-net]')?.dataset.net
+ if(key!==undefined)previewNet(key,svg)
+ else clearPreview()
+})
+for(const type of ['pointerleave','pointercancel','pointerdown','wheel'])svg.addEventListener(type,clearPreview)
 function select(kind,key,follow=true,keys){
+ netPreview=null
  if(compact&&kind==='part'){
     if(reduction.lookup.has(key))kind='bank'
     else switchView(false,false)
@@ -5875,12 +5956,7 @@ function select(kind,key,follow=true,keys){
    const path=el.dataset.enter
    el.classList.toggle('chosen',group.some(p=>p.id.split('@')[1]?.startsWith(path+'/')||p.id.split('@')[1]===path))
  }
- const ids=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),ns=new Set(kind==='stage'?[]:kind==='net'||kind==='bus'?selectionKeys(selected):group.flatMap(p=>p.n))
- for(let el of svg.querySelectorAll('[data-part]')){
-  el.classList.toggle('lit',ids.has(el.dataset.part))
-  el.classList.toggle('focused',kind==='part'&&key===el.dataset.part)
- }
- for(let el of svg.querySelectorAll('[data-net]'))el.classList.toggle('selected',ns.has(el.dataset.net))
+ const ns=paintSelection(selected,group)
  for(const el of sourceButtons)el.classList.remove('active');sourceButtons=[]
  const linked=new Set(group.flatMap(p=>p.lines))
  for(const el of linkedRows)el.classList.remove('linked')
@@ -6298,11 +6374,11 @@ function addMark(item){
    markItems.set(item.token,item)
  }
 }
-function toggleMark(item){
+function toggleMark(item,keepCamera=false){
  if(!item)return
  if(markItems.has(item.token))markItems.delete(item.token)
  else addMark(item)
- updateMarks()
+ updateMarks(keepCamera)
 }
 function toggleNetColor(key){
  toggleMark({label:key,key,type:'net',ids:[],wires:[key],token:'net|'+key})
@@ -6329,9 +6405,9 @@ function shiftInPane(f,key){
  lensStatus(here?'':'Selection includes nets outside the current drawing.')
  lensPaint()
 }
-function updateMarks(){
+function updateMarks(keepCamera=false){
  if(markItems.size&&code.hidden)showDeck(false)
- const wasFit=z<=fitScale()*1.01
+ const wasFit=!keepCamera&&z<=fitScale()*1.01
  paintMarks()
  inspect()
  if(wasFit)fit();else draw()
@@ -6484,7 +6560,7 @@ function markShortcut(e){
  const displayed=compact&&kind==='net'&&(svg.contains(e.target)||el?.hasAttribute('data-bus'))
  if(e.altKey){
    select(displayed?'bus':kind,key,false)
-   toggleMark(currentMark())
+   toggleMark(currentMark(),kind==='net'&&!code.contains(e.target))
  }else{
    // A source token can be internal to a collapsed gate. Resolve the
    // displayed aliases before switching back to the physical circuit.
@@ -6860,25 +6936,26 @@ function transistorPanel(p,toggle=false){
    $('#deviceFields').innerHTML='<b>'+esc(p.id)+'</b><h4>Device</h4>'+field('Type',type)+field('Model',model)+attrs+
      '<h4>Connections</h4>'+p.n.map((n,i)=>field(names[p.t][i],n)).join('')
  }
- if(fitted&&Math.abs(z-fitScale())>.002)fit()
+ // Selecting a net from a pin can close the properties pane. Keep the net in place.
+ if(fitted&&selected?.kind!=='net'&&Math.abs(z-fitScale())>.002)fit()
 }
 $('#attributeToggle').onclick=()=>transistorPanel(group[idx],true)
 function inspect(){
+ clearPreview()
  transistorPanel(selected?.kind==='part'||selected?.kind==='bank'?group[idx]:null)
  if(markScene!==layout||markSVG!==svg.firstElementChild){markScene=layout;markSVG=svg.firstElementChild;if(markItems.size)paintMarks()}
  if(selected?.keys){
    const names=selected.keys
-   $('#inspect').innerHTML='<b>'+names.length+' nets selected</b><button id="isolate">Isolate nets</button>'+
+   renderInspector('<b>'+names.length+' nets selected</b><button id="isolate">Isolate nets</button>'+
      '<button id="clear" aria-label="Clear selection">Clear</button>'+
-     names.map(n=>'<button data-remove-net="'+esc(n)+'" title="Remove '+esc(n)+' from selection">'+esc(n)+' ×</button>').join('')
-   $('#inspect').scrollLeft=0
+     names.map(n=>'<button data-remove-net="'+esc(n)+'" title="Remove '+esc(n)+' from selection">'+esc(n)+' ×</button>').join(''))
    return
  }
  if(compact){$('#inspect').innerHTML=bankInspector();markControl();return}
  let s=''
  if(!selected&&blockMode)s='<small>Double-click an instance to open it. Blue means logic 1 outside traces.</small>'
  else if(selected?.kind==='instance')s='<b>'+esc(selected.key)+'</b><small>'+esc(hierarchy.nodes.get(selected.key).def.name)+' · '+group.length+' devices</small><button id="openChild">Open instance</button>'
- else if(!selected)s='<small>Quick nets</small>'+[...nets.keys()].slice(0,6).map(n=>tag('net',n)).join('')
+ else if(!selected)s=''
  else if(selected.kind==='block')s='<b>'+esc(atlas[+selected.key].name)+'</b><small>'+group.length+' highlighted</small><button id="zoomBlock">Zoom to group</button><button id="firstDevice">First device</button>'
  else if(selected.kind==='stage')s='<b>'+esc(selected.key)+'</b><small>'+group.length+' parts</small>'+group.slice(0,10).map(p=>tag('part',p.id)).join('')
  else if(selected.kind==='part'){
@@ -6895,9 +6972,9 @@ function inspect(){
    const n=selected.kind==='net'?large.view?.nets[selected.key]:null
    s='<button id="followLarge">Follow'+(n?' · '+units(n)+' pins':'')+'</button>'+s
  }
- $('#inspect').innerHTML=s+(selected?'<button class="push" id="clear" aria-label="Clear selection">×</button>':'')
+ renderInspector(s+(selected?'<button class="push" id="clear" aria-label="Clear selection">×</button>':''))
  if(large&&deck?.indexed)for(const e of $('#inspect').querySelectorAll('b,button'))e.title=e.textContent
- markControl();$('#inspect').scrollLeft=0
+ markControl()
 }
 function reveal(){
  if(code.hidden&&hierarchy){
@@ -7135,7 +7212,7 @@ document.onclick=e=>{
  const el=e.target.closest('[data-net],[data-part]')
  if(el){
   const kind=el.hasAttribute('data-net')?'net':'part'
-  select(kind,el.dataset[kind],!svg.contains(el))
+  select(kind,el.dataset[kind],!svg.contains(el)&&!(kind==='net'&&el.closest('#inspect')))
  }
  if(e.target.id==='clear')select(null)
  if(['next','prev'].includes(e.target.id)){idx=(idx+group.length+(e.target.id==='next'?1:-1))%group.length;inspect();if(!compact||selected.kind==='bus')jump(group[idx]);reveal()}
@@ -7166,6 +7243,7 @@ document.onkeydown=e=>{
    if(!$('#backToTree').hidden&&!$('#navigator').classList.contains('folded')){
      e.preventDefault();returnToTree();return
    }
+   if(netPreview&&!selected){clearPreview();return}
    select(null)
  }
  if(e.key==='/'&&e.target!==query){e.preventDefault();query.focus();query.select()}
