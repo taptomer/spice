@@ -5,7 +5,7 @@
 </style>
 <header><b>SPICE &nbsp; / &nbsp; Renderer QA</b><span>Web benchmarks</span><strong id="time">Waiting for data</strong><i></i></header>
 <nav id="filters"></nav><main><aside id="cases"></aside><article id="view"></article></main>
-<footer>Checks for posted results every 30 seconds. Screenshots show test builds. The main viewer has its own release cycle. Select any image to enlarge. Target drawings describe intended organization and can omit device details. Source files define the connections.<br>Sources and licenses · <a href="licenses/ALIGN.txt">ALIGN</a> · <a href="licenses/SkyWater.txt">SkyWater PDK Authors, 2020</a> · <a href="licenses/OpenRAM.txt">OpenRAM</a></footer>
+<footer>Checks for posted results every 30 seconds. Screenshots show test builds. The main viewer has its own release cycle. Select any image to enlarge. Target drawings describe intended organization and can omit device details. The checks cover device connectivity and rendering. They do not simulate the circuit or certify readability. Before uses the original layout, with import fixes where marked. After shows the tested candidate.<br>Sources and licenses · <a href="licenses/ALIGN.txt">ALIGN</a> · <a href="licenses/SkyWater.txt">SkyWater PDK Authors, 2020</a> · <a href="licenses/OpenRAM.txt">OpenRAM</a></footer>
 <dialog><button onclick="this.parentElement.close()">Close ×</button><h3></h3><div><img alt="Expanded comparison" onclick="this.classList.toggle('zoom')"></div></dialog>
 <script>
 let active=location.hash.slice(1),filter='All',rows=[],stamp
@@ -19,22 +19,23 @@ const x=list.find(r=>key(r)===active)||list[0]
 if(x)active=key(x)
 for(const f of ['All',...new Set(rows.map(r=>r.family))]){
  const b=el('button',f+'  '+rows.filter(t=>f==='All'||t.family===f).length,nav)
- b.setAttribute('aria-pressed',f===filter);b.onclick=()=>{filter=f;render()}
+ b.setAttribute('aria-pressed',f===filter);b.onclick=()=>{filter=f;render();history.replaceState({},'','#'+active)}
 }
-el('span',rows.filter(r=>r.before).length+' baselines  ·  '+rows.filter(r=>r.after).length+' retests  ·  '+rows.filter(r=>r.target).length+' visual targets',nav)
+el('span',rows.filter(r=>/^(Passed|Verified)$/i.test(r.status)).length+' / '+rows.length+' checked  ·  '+rows.filter(r=>r.after).length+' retests  ·  '+rows.filter(r=>r.target).length+' visual targets',nav)
 for(const row of list){
  const b=el('button',row.name,side);b.setAttribute('aria-pressed',row===x);el('small',row.family+'  /  '+row.status,b)
  b.onclick=()=>{active=key(row);history.replaceState({},'','#'+active);render()}
 }
 if(!x)return
-const line=el('div','',view,'row');el('h1',x.name,line);el('span',x.status,line,'status '+(/fail|reject|error|crash|blocked/i.test(x.status)?'error':/pass|verified/i.test(x.status)?'pass':''))
+const line=el('div','',view,'row');el('h1',x.name,line);el('span',/^(Passed|Verified)$/i.test(x.status)?'Connection checks passed':x.status,line,'status '+(/fail|reject|error|crash|blocked/i.test(x.status)?'error':/pass|verified/i.test(x.status)?'pass':''))
 el('p',x.reason,view)
 const links=el('div','',view,'actions')
 for(const [name,ref] of [['Open SPICE file',x.deck],[x.source||'Original source',/^https:\/\//.test(x.url)&&x.url]]){
  if(ref){const a=el('a',name,links);a.href=ref;a.target='_blank';a.rel='noopener'}else if(name===x.source)el('span',name,links)
 }
+if(x.first)el('p','The original import failed. Before shows the first successful drawing with the old layout.',view);
 const cards=el('div','',view,'cards')
-for(const [slot,txt,pending] of [['before','Before','Baseline capture pending'],['after','After','Waiting for a retest'],['target','Target','Reference pending']]){
+for(const [slot,txt,pending] of [['before',x.first?'Before · First render':'Before','Baseline capture pending'],['after','After','Waiting for a retest'],['target','Target','Reference pending']]){
  const b=el('button','',cards,'card'),title=el('b',txt,b)
  if(!x[slot]){el('div',pending,b,'empty');b.disabled=true;continue}
  el('span','↗',title)
@@ -47,5 +48,5 @@ for(const [heading,text] of [['QA findings',x.notes],['What to look for',x.targe
 }
 window.report=(data,date)=>{if(date===stamp)return;stamp=date;rows=data;$('#time').textContent='Last change · '+new Date(date).toLocaleTimeString();render()}
 function poll(){const s=document.createElement('script');s.src='data.js?t='+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
-poll();setInterval(poll,30000)
+window.addEventListener('hashchange',()=>{active=location.hash.slice(1);filter='All';render()});poll();setInterval(poll,30000)
 </script></html>
