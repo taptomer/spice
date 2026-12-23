@@ -3773,49 +3773,6 @@ document.querySelector('#definition').onclick=()=>{
  d.showModal()
 }
 
-const expandedHere=new WeakSet()
-function instanceDetails(view,sorted,top,text){
- let y=view.h
- for(const [i,a] of sorted.entries()){
-   const {child}=a,x=view.mini?124+156*i-85:a.x
-   if(view.mini)top=21
-   if(child.flat.length>150)continue
-   const open=expandedHere.has(child)
-   view.html+='<g role="button" tabindex="0" aria-label="'+(open?'Collapse ':'Expand ')+esc(child.path)+'" data-inline="'+esc(child.path)+'" style="cursor:pointer"><circle cx="'+(x+85)+'" cy="'+top+'" r="16" fill="#046c67"/><path d="M'+(x+77)+' '+top+'h16'+(open?'':'m-8 -8v16')+'" stroke="white" stroke-width="3"/></g>'
-   if(!open)continue
-   const ps=child.flat.map(p=>byId.get(p.id))
-   const diagram=layoutCircuit(ps)
-   const w=Math.max(440,diagram.w+42),left=Math.max(8,Math.min(x-w/2,view.w-w-8))
-   const pairs=Array.from(child.binding,([pin,n])=>pin+' → '+n)
-   const rows=[]
-   for(const pair of pairs){
-     const prev=rows.at(-1)
-     if(!prev||(prev+'    '+pair).length*10>w-42)rows.push(pair)
-     else rows[rows.length-1]+='    '+pair
-   }
-   const header=56+rows.length*22
-   view.html+='<g data-expanded="'+esc(child.path)+'" transform="translate('+left+' '+y+')"><rect width="'+w+'" height="'+(header+diagram.h+16)+'" rx="9" fill="#f6fbfc" stroke="#7ca6aa"/>'+text(18,27,child.path+'  ·  '+child.def.name,17,'start')+rows.map((v,i)=>text(18,51+i*22,v,14,'start')).join('')+'<g transform="translate(20 '+header+')">'+diagram.html+'</g></g>'
-   for(const [id,p] of diagram.positions)view.positions.set(id,{x:left+20+p.x,y:y+header+p.y})
-   y+=header+diagram.h+34;view.w=Math.max(view.w,left+w+12)
- }
- view.h=y
-}
-function inlineToggle(e){
- const el=e.target.closest?.('[data-inline]')
- if(!el||!blockMode||!hierarchy)return
- if(e.type==='keydown'&&!['Enter',' '].includes(e.key))return
- e.preventDefault();e.stopImmediatePropagation()
- const child=hierarchy.nodes.get(el.dataset.inline)
- if(!child)return
- const prev=selected
- if(expandedHere.has(child))expandedHere.delete(child)
- else expandedHere.add(child)
- drawInstances(scope)
- if(prev&&['part','net'].includes(prev.kind))select(prev.kind,prev.key,false)
- paintMarks()
-}
-document.addEventListener('click',inlineToggle,true)
-document.addEventListener('keydown',inlineToggle,true)
 function drawInstances(node){
  blockMode=true
  const children=node.children,pos=new Map,at=new Map,rails=/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/
@@ -3879,7 +3836,6 @@ function drawInstances(node){
    }
  }
  layout=rippleView(sorted,pos)||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
- instanceDetails(layout,sorted,cy0-half-20,text)
  svg.innerHTML=layout.html;plane.hidden=true
  $('#toggleView').value='blocks'
  $('#regions').hidden=true;$('#hierarchy').hidden=true;$('#summary').hidden=false
@@ -7094,11 +7050,11 @@ function diveComponent(key){
  cone.showModal();coneList();fitCone()
 }
 function schematicTarget(e){
- const el=e.target.closest('[data-enter],[data-net],[data-part],[data-expanded]')
+ const el=e.target.closest('[data-enter],[data-net],[data-part]')
  if(!el)return layout.full&&e.target===svg?hitPlane(e):null
  if(el.hasAttribute('data-net'))return ['net',el.dataset.net]
  if(el.hasAttribute('data-part'))return ['part',el.dataset.part]
- return ['instance',el.dataset.enter??el.dataset.expanded]
+ return ['instance',el.dataset.enter]
 }
 // Selection can resize the attributes pane and move a canvas target before
 // the second click. Resolve the original hit once, in the original view.
@@ -7106,7 +7062,7 @@ let firstHit
 $('#desk').addEventListener('click',e=>{
  if(moved||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey){firstHit=null;return}
  if(e.detail!==2){
-   firstHit=e.detail===1&&svg.contains(e.target)&&!e.target.closest('[data-inline],.portal')?{hit:schematicTarget(e),layout}:null
+   firstHit=e.detail===1&&svg.contains(e.target)&&!e.target.closest('.portal')?{hit:schematicTarget(e),layout}:null
    return
  }
  const hit=firstHit?.layout===layout&&firstHit.hit
@@ -8221,7 +8177,7 @@ function canonical(db,kind,key){
  return results[0]
 }
 const marks=()=>Array.from(markItems.values(),({ids,wires,color})=>({ids:ids.slice(),wires:wires.slice(),color}))
-function snapshot(){sync();buffers[language]=input.value;return {format:'SPICE workspace 1',src:raw(),origin,annotations:structuredClone(annotations),marks:marks(),...buffers,language,view:{x:cx,y:cy,z,path:scope?.path||'',mode:rememberScope().mode,expanded:hierarchy?[...hierarchy.nodes.values()].filter(n=>expandedHere.has(n)).map(n=>n.path):[]}}}
+function snapshot(){sync();buffers[language]=input.value;return {format:'SPICE workspace 1',src:raw(),origin,annotations:structuredClone(annotations),marks:marks(),...buffers,language,view:{x:cx,y:cy,z,path:scope?.path||'',mode:rememberScope().mode}}}
 function target(db,kind,key){
  const map=kind==='net'?db.signals:kind==='device'?db.devices:kind==='cell'?db.cells:null
  check(map?.has(key),'Unknown '+kind+' '+key)
@@ -8249,10 +8205,6 @@ function restore(s,db=model(s.src),redraw=true){
    load(s.src,'Workspace',v?.mode==='flat'?'flat':'reference')
    check(raw()===s.src,'Could not open this deck')
    if(hierarchy&&v&&hierarchy.nodes.has(v.path)){
-     if(Array.isArray(v.expanded))for(const path of v.expanded){
-       const node=hierarchy.nodes.get(path)
-       if(node&&node.flat.length<=150)expandedHere.add(node)
-     }
      enterScope(hierarchy.nodes.get(v.path),v.mode)
    }
    if(!hierarchy&&['physical','logic','simple','passive','basic'].includes(v?.mode))chooseView(v.mode)
@@ -8263,7 +8215,9 @@ function restore(s,db=model(s.src),redraw=true){
  markItems.clear()
  for(const m of active){m.index=++markSerial;markItems.set(m.token,m)}
  updateMarks()
- if(redraw&&v&&[v.x,v.y,v.z].every(Number.isFinite)&&v.z>0&&v.z<=50){cx=v.x;cy=v.y;z=v.z;draw()}
+ // Old projects can point the camera at a child panel that no longer exists.
+ if(redraw&&blockMode&&Array.isArray(v?.expanded)&&scope.children.some(child=>v.expanded.includes(child.path)))fit()
+ else if(redraw&&v&&[v.x,v.y,v.z].every(Number.isFinite)&&v.z>0&&v.z<=50){cx=v.x;cy=v.y;z=v.z;draw()}
 }
 function run(program){
  check(typeof program==='string'&&program.length<200000,'Command batch too large')
