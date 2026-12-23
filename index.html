@@ -2335,7 +2335,7 @@ function gateSymbol(g,x,y,text){
 // Small combinational cones get one physical stroke tree per visible net.
 // An empty lane carries a signal across a column without a label jump.
 function routedGates(columns,drive,tools){
- const {text,net,label,wire}=tools
+ const {text,net,label,wire,block}=tools
  if(columns.length>6||drive.size>14||[...drive.values()].some(g=>g.inputs.length>2||g.inputs.some(n=>(drive.get(n)?.col??-1)>=g.col)))return
  const uses=new Map,inputs=[]
  for(const g of drive.values())for(const n of g.inputs){
@@ -2350,7 +2350,7 @@ function routedGates(columns,drive,tools){
  if(rows.some(a=>a.length>4))return
  const ordered=a=>a.length<2?[a]:a.flatMap(x=>ordered(a.filter(v=>v!==x)).map(list=>[x,...list]))
  // Try each vertical order at a layer, retaining its best preceding order.
- const height=t=>t.g?150:50
+ const height=t=>t.g?(block?222:150):50
  const h=24+Math.max(...rows.map(a=>a.reduce((v,r)=>v+height(r),0)))
  let options=[{cost:0,list:[],stack:[]}]
  for(const row of rows){
@@ -2389,19 +2389,19 @@ function routedGates(columns,drive,tools){
    return a.reduce((v,t)=>v+t.y,0)/a.length
  }
  inputs.sort((a,b)=>average(a)-average(b)||a.localeCompare(b))
- for(const [i,n] of inputs.entries())sources.set(n,{x:94,y:i})
+ for(const [i,n] of inputs.entries())sources.set(n,{x:94,edge:94,y:i})
  let w
  for(const [i,list] of stack.entries()){
-   const x=265+315*i,taps=new Map
+   const x=block?324+396*i:265+315*i,taps=new Map
    for(const t of list){
+     const order=[...t.ins].sort((a,b)=>sources.get(a).y-sources.get(b).y)
      if(t.g){
        const cell={p:t.g,x,y:t.y}
        positions.set(t.g.id,cell);cells.push(cell)
-       body.push(gateSymbol(t.g,x,t.y,text).html)
+       body.push(block?block(t.g,x,t.y,order):gateSymbol(t.g,x,t.y,text).html)
      }
-     const ins=[...t.ins].sort((a,b)=>sources.get(a).y-sources.get(b).y)
-     for(const [j,n] of ins.entries()){
-       const end=t.g?x+gateStart(t.g):x,py=t.y+(j-(ins.length-1)/2)*34
+     for(const [j,n] of order.entries()){
+       const end=t.g?x+(block?-99:gateStart(t.g)):x,py=t.y+(j-(order.length-1)/2)*(block?46:34)
        if(!taps.has(n))taps.set(n,[])
        taps.get(n).push([end,py])
        if(t.g)pins.push([t.g.id,t.g.inputs.indexOf(n),n,end,py])
@@ -2411,19 +2411,45 @@ function routedGates(columns,drive,tools){
    if(!i){
      const used=[]
      for(const n of inputs){
-       const a=taps.get(n),y=a[Math.round((a.length-1)*inputs.indexOf(n)/Math.max(1,inputs.length-1))][1]
+       const a=taps.get(n),y=block&&a.length===2?(a[0][1]+a[1][1])/2:a[Math.round((a.length-1)*inputs.indexOf(n)/Math.max(1,inputs.length-1))][1]
        if(used.some(v=>Math.abs(v-y)<32))return
        used.push(y);sources.get(n).y=y;names.push(label(n,56,y,-1))
      }
    }
    if(nets.length>5)return
-   // Allocate a separate vertical lane per signal. Reject a lane order
-   // with touching elbows. Among safe orders choose the fewest crossings.
+   // A signal crossing the channel in a straight line needs no bend
+   // lane. Reserve the width of outgoing captions first, then divide
+   // the free interval evenly, including the margins at both ends.
+   const bends=new Set(nets.filter(n=>taps.get(n).some(([,y])=>y!==sources.get(n).y)))
+   const left=Math.max(...nets.map(n=>sources.get(n).edge))
+   const right=x-(block?99:59)
+   const spans=new Map()
+   for(const n of bends){
+     const ys=[sources.get(n).y,...taps.get(n).map(p=>p[1])]
+     spans.set(n,{lo:Math.min(...ys),hi:Math.max(...ys)})
+   }
+   // Test the actual geometry, retaining the fewest crossings and
+   // rejecting coincident wires or contact at unrelated elbows.
    let best
-   for(const order of ordered(nets)){
+   const straight=nets.filter(n=>!bends.has(n))
+   for(const order of ordered([...bends])){
      const seg=[],junctions=[]
-     for(const [k,n] of order.entries()){
-       const start=sources.get(n),end=taps.get(n),trunk=x-85-18*k
+     for(const n of straight){
+       const {x,y}=sources.get(n)
+       seg.push([n,x,y,Math.max(...taps.get(n).map(p=>p[0])),y])
+     }
+     // Share a lane only across a clear break. Overlapping runs
+     // keep their order, so this compaction cannot add crossings.
+     const lanes=[]
+     for(const n of order){
+       const {lo,hi}=spans.get(n)
+       let slot=1
+       for(const t of lanes)if(lo<=t.hi+46&&t.lo<=hi+46)slot=Math.max(slot,t.slot+1)
+       lanes.push({n,slot,lo,hi})
+     }
+     const pitch=(right-left)/(Math.max(0,...lanes.map(t=>t.slot))+1)
+     for(const {n,slot} of lanes){
+       const start=sources.get(n),end=taps.get(n),trunk=right-pitch*slot
        const ys=[start.y,...end.map(a=>a[1])],lo=Math.min(...ys),hi=Math.max(...ys)
        seg.push([n,start.x,start.y,trunk,start.y])
        if(lo!==hi)seg.push([n,trunk,lo,trunk,hi])
@@ -2444,13 +2470,18 @@ function routedGates(columns,drive,tools){
    for(const args of best.junctions)dot(...args)
    sources.clear()
    for(const {n,g,y} of list){
-     const start=g?x+gateEnd(g):x
+     const start=g?x+(block?99:gateEnd(g)):x
      if(g)pins.push([g.id,g.inputs.length,n,start,y])
      if(i===stack.length-1){
        segments.push([n,start,y,x+132,y]);names.push(label(n,x+170,y,1));w=x+226
      }else{
-       if(g&&uses.has(n))names.push(net(n,text(x+96,y-10,netCaption(n,8),15)))
-       sources.set(n,{x:start,y})
+       let edge=start
+       if(g&&uses.has(n)){
+         const center=x+(block?150:96),caption=netCaption(n,8)
+         names.push(net(n,text(center,y-10,caption,15)))
+         edge=center+Math.ceil(5*caption.length)+4
+       }
+       sources.set(n,{x:start,y,edge})
      }
    }
  }
@@ -2742,25 +2773,53 @@ function netLabel(name,x,y,side=0,width=76,size=16){
  const hit='<rect class="netHit" x="'+(x-width/2)+'" y="'+(y-14)+'" width="'+width+'" height="28"/>'
  return hit+marker+'<text x="'+(edge+side*23)+'" y="'+(y+size*.34)+'" text-anchor="'+anchor+'" style="font-size:'+size+'px"'+fit+'>'+esc(value)+'</text>'
 }
+// Detect reciprocal *edges*, even when the remaining pin is driven. A
+// symmetric pair can be drawn facing right with feedback on the inside
+// pins. The display order never changes the gates' input or truth arrays.
+function reciprocalRows(found,drive){
+ const mate=new Map,rows=[],used=new Set
+ for(const g of found){
+   const peers=g.inputs.map(n=>drive.get(n)).filter(p=>p&&p!==g&&p.inputs.includes(g.output))
+   if(peers.length===1)mate.set(g,peers[0])
+ }
+ for(const [g,p] of mate){
+   if(used.has(g))continue
+   if(mate.get(p)!==g||used.has(p))return
+   const pair=[g,p].map((gate,i)=>{
+     const input=gate.inputs.find(n=>n!==(i?g:p).output)
+     return {gate,input,driver:drive.get(input)}
+   })
+   const [a,b]=pair.map(row=>row.driver)
+   if(a||b){
+     // Keep the shared undriven control in the middle, and the other
+     // inputs on the outside. Reject extra cycles and shared drivers.
+     if(!a||!b||a===b||[a,b].some(d=>used.has(d)||d.inputs.some(n=>drive.has(n))))return
+     const shared=a.inputs.filter(n=>b.inputs.includes(n))
+     if(shared.length!==1)return
+     for(const row of pair){
+       row.common=shared[0]
+       row.outer=row.driver.inputs.find(n=>n!==row.common)
+       used.add(row.driver)
+     }
+     // Prefer the shorter unqualified output of a complementary pair
+     // above its suffixed partner. Otherwise retain source order.
+     if(g.output.startsWith(p.output))pair.reverse()
+   }
+   used.add(g);used.add(p);rows.push(...pair)
+ }
+ if(used.size===found.length&&rows.length)return rows
+}
 function logicLayout(r){
  const {found,banks}=r,positions=new Map,cells=[],drive=new Map(found.map(g=>[g.output,g]))
  const columns=[],dest=new Map,unplaced=new Set(found)
- // A reciprocal pair has no topological ordering. Keep the external inputs
- // on the outside pins of symmetric gates. Do not reorder the truth tables.
- const mates=new Map
- for(const g of found){
-   if(!['NOR','NAND'].includes(g.family)||g.inputs.length!==2)continue
-   const drivers=g.inputs.map(n=>drive.get(n)).filter(Boolean)
-   if(drivers.length===1&&drivers[0]!==g&&drivers[0].inputs.includes(g.output))mates.set(g,drivers[0])
- }
- const paired=found.every(g=>mates.get(mates.get(g))===g)
+ const paired=found.every(g=>['NAND','NOR'].includes(g.family)&&g.inputs.length===2)&&reciprocalRows(found,drive)
+ const driven=paired&&paired.some(row=>row.driver)
  if(paired){
-   const stack=[]
-   for(const g of found)if(unplaced.delete(g)){
-     const other=mates.get(g);unplaced.delete(other);stack.push(g,other)
-     g.col=other.col=0
+   for(const {gate,driver} of paired){
+     gate.col=driven?1:0;unplaced.delete(gate)
+     if(driver){driver.col=0;unplaced.delete(driver)}
    }
-   columns.push(stack)
+   columns.push(paired.map(row=>row.gate))
  }
  while(unplaced.size){
    let next=[...unplaced].filter(g=>g.inputs.every(n=>!unplaced.has(drive.get(n))))
@@ -2793,20 +2852,35 @@ function logicLayout(r){
    if(joined)return joined
  }
  for(const [i,column] of columns.entries()){
-   column.sort((a,b)=>a.inputs.filter(n=>drive.has(n)).length-b.inputs.filter(n=>drive.has(n)).length)
-   const x=w+(paired?210:160)
+   if(!paired)column.sort((a,b)=>a.inputs.filter(n=>drive.has(n)).length-b.inputs.filter(n=>drive.has(n)).length)
+   const x=w+(driven?455:paired?210:160)
    for(const [j,g] of column.entries()){
      const y=Math.round(margin+pitch*rows*(j+.5)/column.length)
      positions.set(g.id,{x,y});cells.push({x,y,p:g})
      const {offsets,html}=gateSymbol(g,x,y,text)
      body.push(html)
      if(paired){
-       const mate=mates.get(g),dir=j%2?-1:1
-       const n=g.inputs.find(v=>v!==mate.output),py=y-dir*17
-       const end=x+gateStart(g),other=x+gateStart(mate)
+       const {input:n,driver,common,outer}=paired[j],dir=j%2?-1:1
+       const py=y-dir*17,end=x+gateStart(g),other=x+gateStart(paired[j^1].gate)
        const tap=x+90,back=x-90,output=g.output
-       links.push(wire(n,'M'+(x-111)+' '+py+'H'+end))
-       names.push(label(n,x-149,py,-1))
+       if(driver){
+         // Align each driver's output directly with its receiving pin.
+         const dx=x-235,start=dx+gateStart(driver),edge=dx-126
+         const junction=dx-85,middle=y+dir*pitch/2
+         positions.set(driver.id,{x:dx,y:py});cells.push({x:dx,y:py,p:driver})
+         body.push(gateSymbol(driver,dx,py,text).html)
+         links.push(wire(outer,'M'+edge+' '+(py-dir*17)+'H'+start),
+                    wire(n,'M'+(dx+gateEnd(driver))+' '+py+'H'+end))
+         names.push(label(outer,edge-38,py-dir*17,-1),label(n,dx+111,py-15))
+         if(dir===1){
+           const lower=dx+gateStart(paired[j+1].driver)
+           links.push(wire(common,'M'+edge+' '+middle+'H'+junction+'M'+start+' '+y+'H'+junction+'V'+(y+pitch)+'H'+lower))
+           names.push(label(common,edge-38,middle,-1),net(common,'<circle cx="'+junction+'" cy="'+middle+'" r="5" style="fill:currentColor;stroke:none"/>'))
+         }
+       }else{
+         links.push(wire(n,'M'+(x-111)+' '+py+'H'+end))
+         names.push(label(n,x-149,py,-1))
+       }
        links.push(wire(output,'M'+(x+53)+' '+y+'H'+(x+111)+'M'+tap+' '+y+'V'+(y+dir*65)+'L'+back+' '+(y+dir*(pitch-65))+'V'+(y+dir*(pitch-17))+'H'+other))
        names.push(label(output,x+149,y,1),net(output,'<circle cx="'+tap+'" cy="'+y+'" r="5" style="fill:currentColor;stroke:none"/>'))
        continue
@@ -2823,7 +2897,7 @@ function logicLayout(r){
        }
      }
    }
-   w+=paired?420:324+Math.max(0,column.length-3)*14
+   w+=driven?665:paired?420:324+Math.max(0,column.length-3)*14
  }
  for(const g of found){
    if(paired)continue
@@ -3785,6 +3859,72 @@ document.querySelector('#definition').onclick=()=>{
  d.showModal()
 }
 
+// Connected layout for small instance graphs. Use port bindings for every
+// connection, including subcircuits whose internals have no logic model.
+function connectedInstances(sorted,{text,wire,label}){
+ if(sorted.length<2||sorted.length>14)return
+ const graph=[],drive=new Map
+ for(const {child,left,right,bidirectional} of sorted){
+   if(bidirectional||!left.length||left.length>2||right.length!==1)return
+   const inputs=left.map(p=>p.n),output=right[0].n
+   if(new Set(inputs).size!==inputs.length||inputs.includes(output)||drive.has(output))return
+   const block={child,left,right,inputs,output,id:child.path}
+   graph.push(block);drive.set(output,block)
+ }
+ const positions=new Map,overview=[]
+ const net=(n,art)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title>'+art+'</g>'
+ function block(a,x,y,inputs){
+   const {child,left,right}=a
+   for(const p of child.flat)positions.set(p.id,{x,y})
+   const box='x="'+(x-99)+'" y="'+(y-84)+'" width="198" height="152"'
+   overview.push('<rect '+box+' fill="#759bae"/>')
+   const pin=(p,side,cy)=>text(x+84*side,cy+5,netCaption(p.formal,9),14,side<0?'start':'end')
+   const heading=(v,cy,size)=>text(x,cy,v,size).replace('<text ',v.length*size*.64>174?'<text textLength="174" lengthAdjust="spacingAndGlyphs" ':'<text ')
+   const pins=inputs.map((n,i)=>pin(left.find(p=>p.n===n),-1,y+(i-(inputs.length-1)/2)*46)).join('')+pin(right[0],1,y)
+   return '<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect '+box+' rx="12"/>'+
+     heading(child.def.name,y-55,19)+heading(child.id,y-100,18)+pins+text(x,y+52,child.flat.length===1?'1 device':child.flat.length+' devices',13)+'</g>'
+ }
+ const result=(html,w,h)=>({positions,w,h,html,blocks:true,overview:overview.join('')})
+ const paired=graph.every(g=>g.inputs.length===2)&&reciprocalRows(graph,drive)
+ if(paired){
+   const bodies=[],links=[],names=[],pitch=316
+   const dot=(n,x,y)=>net(n,'<circle cx="'+x+'" cy="'+y+'" r="5" style="fill:currentColor;stroke:none"/>')
+   const driven=paired.some(row=>row.driver),x=driven?634:260
+   for(const [i,{gate,input,driver,common,outer}] of paired.entries()){
+     // The top and bottom return wires land on the two inner pins.
+     const y=151+i*pitch,dir=i%2?-1:1,entry=y-dir*23
+     const other=paired[i^1].gate.output,out=gate.output
+     bodies.push(block(gate,x,y,dir>0?[input,other]:[other,input]))
+     if(driver){
+       bodies.push(block(driver,260,entry,dir>0?[outer,common]:[common,outer]))
+       links.push(wire(outer,'M86 '+(entry-dir*23)+'H161'),wire(input,'M359 '+entry+'H'+(x-99)))
+       names.push(label(outer,49,entry-dir*23,-1),label(input,(359+x-99)/2,entry-15))
+       if(dir===1){
+         const middle=y+pitch/2
+         links.push(wire(common,'M86 '+middle+'H120M161 '+y+'H120V'+(y+pitch)+'H161'))
+         names.push(label(common,49,middle,-1),dot(common,120,middle))
+       }
+     }else{
+       links.push(wire(input,'M'+(x-160)+' '+entry+'H'+(x-99)))
+       names.push(label(input,x-197,entry,-1))
+     }
+     const tap=x+141,back=x-141
+     links.push(wire(out,'M'+(x+99)+' '+y+'H'+(x+175)+'M'+tap+' '+y+'V'+(y+dir*99)+'L'+back+' '+(y+dir*(pitch-99))+'V'+(y+dir*(pitch-23))+'H'+(x-99)))
+     names.push(label(out,x+212,y,1),dot(out,tap,y))
+   }
+   return result(links.join('')+bodies.join('')+names.join(''),x+270,paired.length*pitch-46)
+ }
+ // Acyclic blocks share the gate router's branch and crossing tests.
+ const pending=new Set(graph),columns=[]
+ while(pending.size){
+   const layer=[...pending].filter(g=>g.inputs.every(n=>!pending.has(drive.get(n))))
+   if(!layer.length)return
+   for(const g of layer){g.col=columns.length;pending.delete(g)}
+   columns.push(layer)
+ }
+ const view=routedGates(columns,drive,{text,wire,net,block,label:(n,x,y,side)=>label(n,x-side,y,side)})
+ if(view)return result(view.html,view.w,view.h)
+}
 function drawInstances(node){
  blockMode=true
  const children=node.children,pos=new Map,at=new Map,rails=/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/
@@ -3807,7 +3947,7 @@ function drawInstances(node){
      else if(/^(CK|CLK|CLOCK)\d*$/.test(formal))left.unshift(port)
      else left.push(port)
    }
-   const a={child,left,right,i,x:201+i*383}
+   const a={child,left,right,i,x:201+i*383,bidirectional:[...directions.values()].some(d=>d==='B'||d==='INOUT')}
    
    return a
  })
@@ -3847,14 +3987,14 @@ function drawInstances(node){
       labels+=label(n,p.x+p.side*47,p.y,p.side)
    }
  }
- layout=rippleView(sorted,pos)||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
+ layout=rippleView(sorted,pos)||connectedInstances(sorted,{text,wire,label})||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
  svg.innerHTML=layout.html;plane.hidden=true
  $('#toggleView').value='blocks'
  $('#regions').hidden=true;$('#hierarchy').hidden=true;$('#summary').hidden=false
  $('#summary').textContent=layout.mini?children.length+'-bit'+' · '+parts.length+' devices · Open a block to inspect it.':children.length+' instances · '+parts.length+' devices. Open a block to inspect it. Supply rails are implicit.'
  $('footer span').textContent='Double-click a block to enter. Back restores the previous view.'
  map.setAttribute('viewBox','0 0 '+layout.w+' '+layout.h)
- map.innerHTML=(layout.mini||sorted.map(a=>'<rect x="'+(a.x-99)+'" y="'+(cy0-half)+'" width="198" height="'+half*2+'" fill="#759bae"/>').join(''))+'<rect id="window" stroke="#00776e" fill="#10c4a033" stroke-width="2" vector-effect="non-scaling-stroke"/>'
+ map.innerHTML=(layout.mini||layout.overview||sorted.map(a=>'<rect x="'+(a.x-99)+'" y="'+(cy0-half)+'" width="198" height="'+half*2+'" fill="#759bae"/>').join(''))+'<rect id="window" stroke="#00776e" fill="#10c4a033" stroke-width="2" vector-effect="non-scaling-stroke"/>'
  select(null);setLogicPanel(logicMode);fit()
 }
 
