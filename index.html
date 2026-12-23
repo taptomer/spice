@@ -2927,7 +2927,7 @@ function rippleView(sorted,pos){
    for(const p of child.flat)pos.set(p.id,{x,y})
    const rect='<rect x="'+(x-46)+'" y="88" width="92" height="92" rx="11"/>'
    mini+=rect
-   html+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title>'+rect+txt(x,127,child.id,19)+txt(x,154,'FA ↗',16)+'</g>'
+   html+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title>'+rect+txt(x,127,child.id,19)+txt(x,154,'FA',16)+'</g>'
    for(const [k,t] of [['A',x-26],['B',x+26]])pin(b.get(k),'M'+t+' 88V50',t,34,46)
    pin(b.get('SUM'),'M'+x+' 180V218',x,234,56)
    if(!i)pin(b.get('CIN'),'M78 134H64',36,134,60)
@@ -3815,7 +3815,7 @@ function drawInstances(node){
      if(!terminals.has(n))terminals.set(n,[])
      terminals.get(n).push({x:px,y,side,a})
    })
-   rects+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect x="'+(x-99)+'" y="'+(cy0-half)+'" width="198" height="'+(2*half)+'" rx="13"/>'+text(x,cy0-half+30,child.def.name,19)+text(x,cy0-half-17,child.id+' ↗',18)+pins+text(x,cy0+half-15,child.flat.length+' devices',13)+'</g>'
+   rects+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect x="'+(x-99)+'" y="'+(cy0-half)+'" width="198" height="'+(2*half)+'" rx="13"/>'+text(x,cy0-half+30,child.def.name,19)+text(x,cy0-half-17,child.id,18)+pins+text(x,cy0+half-15,child.flat.length+' devices',13)+'</g>'
  }
  for(const [n,taps] of terminals){
    const a=taps.find(t=>t.side===1),dest=taps.filter(t=>t.side===-1)
