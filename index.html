@@ -1203,16 +1203,29 @@ function circuitPorts(wires,tree,src){
      if(nodes.length===1)read(lines.slice(node.def.line,node.def.end-1).join('\n'),node.binding)
      for(const [pin,n] of node.binding)if(nodes.length===1)formal.set(n,pin)
    }
- }else read(src,null)
+ }else{
+   read(src,null)
+   const header=src.replace(/\n[ \t]*\+/g,' ').match(/^[ \t]*\.subckt[ \t]+\S+([^\n]*)/im)
+   if(header&&(src.match(/^[ \t]*\.subckt\s/gim)||[]).length===1){
+     for(const pin of header[1].split(/[\s,]+/))if(pin)formal.set(pin.toUpperCase(),pin.toUpperCase())
+   }
+ }
+ const hasFormal=tree?.binding.size||!tree&&formal.size
+ const exposed=new Set(formal.values())
  for(const w of wires.values()){
-   if(w.flags||hints.get(w.n)==='both'||!hints.has(w.n)&&!formal.has(w.n)&&(w.n.includes('/')||tree?.binding.size))continue
+   if(w.flags||!hints.has(w.n)&&!formal.has(w.n)&&(w.n.includes('/')||hasFormal))continue
    const pins=w.pins,n=formal.get(w.n)||w.n
    const gateOnly=pins.every(t=>'MQJ'.includes(t.c.p.t)&&t.i===1)
    const drive=pins.filter(t=>t.c.p.t==='M'&&(t.i===0||t.i===2))
    const pair=drive.some(t=>t.c.p.mos==='P')&&drive.some(t=>t.c.p.mos==='N')
-   if(hints.has(w.n))w.role=hints.get(w.n)
+   if(hints.get(w.n)==='both')w.role='io'
+   else if(hints.has(w.n))w.role=hints.get(w.n)
+   else if(hasFormal&&/^V(?:OUT|O)_?[PN]$/.test(n))w.role='out'
+   else if(hasFormal&&/^V(?:IN|I)_?[PN]$/.test(n))w.role='in'
+   else if(hasFormal&&drive.length&&/^DI[NP]$/.test(n)&&exposed.has('DIN')&&exposed.has('DIP'))w.role='io'
    else if(gateOnly||pins.some(t=>'VI'.includes(t.c.p.t)&&t.i===0&&/\b(?:AC|SIN|PWL|PULSE)\b/i.test(t.c.p.v))||/^(?:V?IN(?:PUT)?|DIN|CLK|CLOCK)(?:[+-]|_?\d+|_[PN])?$/.test(n))w.role='in'
    else if(/^(?:V?OUT(?:PUT)?|DOUT|Q|QB|QBAR|SUM|CARRY|COUT)(?:[+-]|_?\d+|_[PN])?$/.test(n)||pair&&drive.length===pins.length)w.role='out'
+   else if(hasFormal)w.role='io'
  }
 }
 // One anode-to-cathode path for both the physical canvas and SVG.
@@ -1346,6 +1359,73 @@ function placeBranches(cells){
      changed=true
    }
  }
+ // Keep grounded shunt loads next to the CMOS stage they load. A
+ // source attached to the input or supply precedes the first stage.
+ const stages=groups.filter(g=>g.p&&g.n),extras=groups.filter(g=>g.passive)
+ if(stages.length&&extras.length&&stages.length+extras.length===groups.length){
+   const out=g=>g.p.a.flags?g.p.b:g.p.a
+   const inputs=e=>e.c?[e.c.pins[1].wire]:[...inputs(e.x),...inputs(e.y)]
+   const pending=new Map(stages.map(g=>[out(g),g]))
+   const loads=extras.filter(g=>g.passive.c?.p.t==='C'&&
+     [g.passive.a,g.passive.b].some(w=>railSide(w.n)===1)&&[g.passive.a,g.passive.b].some(w=>pending.has(w)))
+   const sources=extras.filter(g=>g.passive.pol==='source'&&(g.passive.a.flags||g.passive.b.flags))
+   if(pending.size===stages.length&&loads.length&&loads.length+sources.length===extras.length){
+     const order=[...sources]
+     while(pending.size){
+       const next=[...pending.values()].find(g=>![...inputs(g.p),...inputs(g.n)].some(w=>pending.has(w)))
+       if(!next)break
+       order.push(next,...loads.filter(g=>has(g.passive,out(next))))
+       pending.delete(out(next))
+     }
+     if(!pending.size&&order.length===groups.length){
+       cols=0
+       for(const g of order){g.col=cols;cols+=g.width??g.passive.w}
+       changed=true
+     }
+   }
+ }
+ // Preserve each complete stack when a pass network breaks the DAG.
+ // Rank diffusion drivers by how far the control is from a real input.
+ if(!groups.ordered&&groups.every(g=>!g.passive)&&cells.some(c=>c.pins[3]?.wire.symbol?.bias)){
+   const branches=g=>g.pass||[g.p,g.n].filter(Boolean)
+   const inputs=e=>e.c?[e.c.pins[1].wire]:[...inputs(e.x),...inputs(e.y)]
+   const sinks=g=>branches(g).flatMap(e=>[e.a,e.b].filter(w=>!w.flags))
+   const level=new Map()
+   for(const c of cells)if(c.pins[1].wire.role==='in')level.set(c.pins[1].wire,0)
+   const rank=g=>sinks(g).some(w=>w.role==='out')?100:Math.min(80,...branches(g).flatMap(inputs).map(w=>level.get(w)??80))
+   for(let i=0;i<groups.length;i++)for(const g of groups)for(const w of sinks(g)){
+     if(rank(g)+1<(level.get(w)??80))level.set(w,rank(g)+1)
+   }
+   groups.sort((a,b)=>rank(a)-rank(b))
+   cols=0
+   for(const g of groups){g.col=cols;cols+=g.width??g.pass[0].w+g.pass[1].w}
+ }
+ // Pair remaining pull-up and pull-down banks geometrically when
+ // stacked diffusions stop at a shared tail or an external signal.
+ if(groups.length>=4&&groups.every(g=>g.p||g.n)&&groups.some(g=>!g.p||!g.n)){
+   const pins=e=>e.c?[e.c.pins[1].wire]:[...pins(e.x),...pins(e.y)]
+   const priority=g=>[g.p,g.n].some(e=>e&&[e.a,e.b].some(w=>w.role==='out'))?2:
+     [g.p,g.n].some(e=>e&&pins(e).some(w=>w.role==='in'))?0:1
+   const packed=groups.filter(g=>g.p),lower=groups.filter(g=>!g.p)
+   // Give load branches first choice of alignment with an input pair
+   // when the two gates share a current source beyond the signal nodes.
+   const paired=lower.some(a=>lower.some(b=>a!==b&&
+     [a.n.a,a.n.b].some(w=>!w.flags&&has(b.n,w))&&
+     pins(a.n).some(u=>u.role==='in'&&pins(b.n).some(v=>v!==u&&v.role==='in'))))
+   if(paired)packed.sort((a,b)=>priority(a)-priority(b))
+   for(const g of packed)if(!g.n){
+     const score=h=>Number(h.n.owner===g.p.owner)*100+Number(has(h.n,g.p.a)||has(h.n,g.p.b))*10+
+       Number(pins(h.n).some(w=>pins(g.p).includes(w)))*3-Math.abs(g.p.w-h.n.w)
+     lower.sort((a,b)=>score(b)-score(a))
+     if(lower.length&&lower[0].n.owner===g.p.owner){
+       g.n=lower.shift().n;g.width=Math.max(g.p.w,g.n.w);changed=true
+     }
+   }
+   groups.splice(0,groups.length,...packed,...lower)
+   groups.sort((a,b)=>priority(a)-priority(b))
+   cols=0
+   for(const g of groups){g.col=cols;cols+=g.width}
+ }
  if(!changed||cols>14||above+below>10)return
  function place(e,top,col,row){
    if(e.c){Object.assign(e.c,{col,row,stackFlip:e.a!==top});return}
@@ -1405,6 +1485,61 @@ function orderTracks(band){
    if(to!==from){order.splice(from,1);order.splice(to,0,k)}
  }
  return order.map(i=>band[i])
+}
+// In a full device view the two pass channels sit side by side between
+// shared diffusion rails. Keep their controls on opposite sides of the
+// data path and leave all four pins available for tracing and moves.
+function feedbackPhysical(parts,cells,wires,positions){
+ const {pt,nt,kp,kn,ip,inn,op,on,fp,fn,cp,cn,din,db,q,qb,ck,bar,np,nn,v,gnd}=parts
+ const upper=cp.n[1],lower=cn.n[1],cy=upper===bar?140:692
+ const external=new Map([[din,'in'],[ck,'in'],[q,'out'],[qb,'out']])
+ for(const w of wires.values())if(w.role!==external.get(w.n)||w.flags&&w.n!==v&&w.n!==gnd)return
+ if(!wires.get(v).flags||!wires.get(gnd).flags)return
+ function place(p,x,y,above){
+   const c=cells.find(c=>c.p===p)
+   positions.set(p.id,c)
+   Object.assign(c,{x,y,flip:p.n[0]!==above})
+   for(const t of c.pins){
+     const side=t.i===1?-1:t.i===3?1:0,down=side?p.mos==='N':t.i===0?c.flip:!c.flip
+     Object.assign(t,{side,down,px:x+32*side,py:y+(side?0:down?32:-32),manual:null})
+   }
+ }
+ function line(n,...points){
+   for(let i=2;i<points.length;i+=2)wires.get(n).lines.push(points.slice(i-2,i+2))
+ }
+ const dot=(n,x,y)=>wires.get(n).dots.push([x,y])
+ const port=(n,x,y)=>wires.get(n).port={x,y}
+ function name(p,i,x,y,width=76){positions.get(p.id).pins[i].manual=[x,y,width]}
+ place(kp,265,cy-70,v);place(kn,265,cy+70,bar)
+ place(ip,365,294,v);place(inn,365,538,db)
+ place(pt,pt.n[1]===upper?565:740,416,db)
+ place(nt,nt.n[1]===upper?565:740,416,db)
+ place(op,922,294,v);place(on,922,538,qb)
+ place(cp,1165,140,v);place(fp,1165,294,np)
+ place(fn,1165,538,q);place(cn,1165,692,nn)
+ port(ck,115,cy);port(din,115,416);port(q,1290,444);port(qb,1290,388)
+ line(ck,115,cy,205,cy);dot(ck,205,cy)
+ line(ck,233,cy-70,205,cy-70,205,cy+70,233,cy+70)
+ line(ck,153,cy,153,832-cy,1133,832-cy);dot(ck,153,cy)
+ line(bar,265,cy-38,265,cy+38);line(bar,265,cy,1133,cy);dot(bar,265,cy)
+ line(upper,500,140,500,416,533,416);dot(upper,500,140)
+ line(lower,675,692,675,416,708,416);dot(lower,675,692)
+ line(din,115,416,300,416);dot(din,300,416)
+ line(din,333,294,300,294,300,538,333,538)
+ line(db,365,326,365,506);dot(db,365,344)
+ line(db,365,344,740,344,740,384);line(db,565,344,565,384);dot(db,565,344)
+ line(q,565,448,565,488,1040,488,1040,444,1290,444)
+ line(q,740,448,740,488);dot(q,740,488)
+ line(q,890,294,855,294,855,538,890,538);dot(q,855,488)
+ line(q,1165,326,1165,506);dot(q,1165,444)
+ line(qb,922,326,922,506);line(qb,922,388,1290,388);dot(qb,922,388)
+ line(qb,1133,294,1098,294,1098,538,1133,538);dot(qb,1098,388)
+ line(np,1165,172,1165,262);line(nn,1165,570,1165,660)
+ name(kp,1,774,818-cy);name(kn,kn.n[0]===bar?0:2,774,cy-14)
+ name(ip,ip.n[0]===db?0:2,620,329);name(fp,1,1060,374)
+ name(op,1,966,474);name(fp,fp.n[0]===np?0:2,1208,219)
+ name(fn,fn.n[0]===nn?0:2,1208,615)
+ return {w:1405,h:836}
 }
 function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=false,frameRoles=null){
  const chain=tree?.children.length>1&&!tree.own.length&&tree.children.every(c=>c.flat.length===tree.children[0].flat.length&&c.flat.length>=8&&c.flat.length<=96&&c.def===tree.children[0].def)&&tree.children.length<=16
@@ -1515,6 +1650,11 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    for(const w of wires.values())if(w.n.length<=8&&(railSide(w.n)||dcPorts.has(w.n))){
      w.flags=[];w.symbol=symbol(w.n)
    }
+   // Separate body-only domains get labeled taps. They are never
+   // merged into the supplies or hidden by the bulk visibility setting.
+   for(const w of wires.values())if(!w.flags&&w.n.length<=5&&w.pins.length>=2&&w.pins.every(t=>t.i===3&&t.c.p.mos)){
+     w.flags=[];w.symbol={d:'M-6 0L0 -5L6 0L0 5Z',depth:6,named:true,bias:true}
+   }
    const ladder=!filterPins&&![...wires.values()].some(w=>w.more)&&passiveChain(cells,wires,positions)
    if(ladder)return ladder
  }
@@ -1546,7 +1686,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  if(stacks)({cols,rows}=stacks)
  const routes=[...wires.values()]
  const openSignals=routes.some(w=>w.more&&!w.flags)
- const left=openSignals||routes.some(w=>w.role==='in')?125:0,right=openSignals||routes.some(w=>w.role==='out')?125:0
+ const left=openSignals||routes.some(w=>w.role&&w.role!=='out')?125:0,right=openSignals||routes.some(w=>w.role==='out')?125:0
  const domains=routes.filter(w=>w.flags)
  // The orientation of a series device follows diffusion distance from its
  // own rail. The D/G/S/B order remains the order in the original card.
@@ -1555,11 +1695,11 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    const stack=domains.filter(w=>railSide(w.n)===side)
    for(const w of stack)depth.set(w,0)
    for(const w of stack)for(const {c,i} of w.pins){
-     if(c.p.t!=='M'||(i!==0&&i!==2)||c.p.v.split(/\s+/)[0].toUpperCase()!==type)continue
+     if(c.p.t!=='M'||(i!==0&&i!==2)||c.p.mos!==type[0])continue
      const other=c.pins[2-i].wire
      if(!other.flags&&!depth.has(other)){depth.set(other,depth.get(w)+1);stack.push(other)}
    }
-   for(const c of cells)if(c.p.t==='M'&&c.p.v.split(/\s+/)[0].toUpperCase()===type){
+   for(const c of cells)if(c.p.t==='M'&&c.p.mos===type[0]){
      const a=depth.get(c.pins[0].wire),b=depth.get(c.pins[2].wire)
      if(a!==undefined&&b!==undefined&&a!==b)c.towardRail=side===1?a<b:a>b
    }
@@ -1574,7 +1714,59 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  if(!filterPins)for(const w of domains)if(w.more&&w.pins.every(t=>t.implicit))w.pins[0].implicit=false
  const hasBulk=cells.some(c=>c.pins[3]?.implicit)
  const denseMOS=N>=12&&N<=48&&cells.every(c=>c.p.mos&&!c.p.members)
+ if(denseMOS){
+   // Coordinate names from extraction share long prefixes. Use the
+   // shortest distinguishing coordinate only at Fit, never as net IDs.
+   const groups=new Map
+   for(const w of routes){
+     const m=/^[A-Z]+_(\d+)_(\d+)#$/.exec(w.n)
+     if(!m)continue
+     if(!groups.has(m[1]))groups.set(m[1],[])
+     groups.get(m[1]).push([w,m[2]])
+   }
+   for(const [a,group] of groups)for(const [w,b] of group){
+     const suffix=group.length===1?'':group.every(([q,t])=>q===w||t[0]!==b[0])?'_'+b[0]:'_'+b
+     const caption='…'+a+suffix
+     if(!wires.has(caption)&&group.filter(([,t])=>b===t).length===1)w.fitName=caption
+   }
+ }
  const spread=denseMOS&&stacks?.ordered
+ function terminate(w){
+   function line(x,y,u,v){if(x!==u||y!==v)w.lines.push([x,y,u,v])}
+   for(const t of w.pins){
+     const before=w.lines.length
+     const dx=t.side,dir=t.down?1:-1,dy=w.symbol.bias?1:railSide(w.n)||dir
+     t.px=t.c.x+dx*32;t.py=t.c.y+(dx?0:dir*32)
+     let x=t.c.x+dx*58,y=t.c.y+dy*46
+     if(!dx&&dir!==dy){
+       // A device may connect two distinct returns. Turn the opposite
+       // terminal back outside its body without exchanging its pin role.
+       x=t.c.x-42;y=t.c.y+dy*18
+       line(t.px,t.py,t.px,t.c.y+dir*42);line(t.px,t.c.y+dir*42,x,t.c.y+dir*42)
+       line(x,t.c.y+dir*42,x,y)
+     }else{
+       line(t.px,t.py,x,t.py);line(x,t.py,x,y)
+     }
+     if(t.implicit)for(let i=before;i<w.lines.length;i++)w.lines[i].implicit=true
+     w.flags.push({x,y,dx,dy,implicit:t.implicit,width:dx?40:Math.max(40,w.n.length*8+9)})
+   }
+   if(w.more){
+     // Branch from the stem, leaving the mark and its caption intact.
+     // Side taps turn back inside the cell, away from the routing channel.
+     const f=w.flags.find(f=>!f.dx)||w.flags.find(f=>!f.implicit)||w.flags[0]
+     const dir=f.dx?-f.dx:f.x<w.pins[w.flags.indexOf(f)].c.x?-1:1
+     const y=f.y-f.dy*8,x=f.x+dir*(f.dx?26:34)
+     w.end={dir,x,y:f.dx?f.y+f.dy*24:y,rail:true}
+     line(f.x,y,x,y);line(x,y,x,w.end.y);w.dots.push([f.x,y])
+   }
+ }
+ if(denseMOS&&N===12&&src!==null&&!scopeNets&&!filterPins&&!frameRoles){
+   const parts=feedbackParts(ps),size=parts&&feedbackPhysical(parts,cells,wires,positions)
+   if(size){
+     for(const w of domains)terminate(w)
+     return {full:true,positions,cells,wires,routes,hasBulk,denseMOS,...size,html:''}
+   }
+ }
  function route(refine=false,tight=false){
  for(const w of routes){w.bands.clear();w.lines.length=w.dots.length=0;w.x=undefined;if(w.flags)w.flags.length=0}
  const channels=Array.from({length:cols+1},()=>[]),bands=Array.from({length:rows+1},()=>[])
@@ -1589,8 +1781,8 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    c.flip=trans?/^(PNP|PMOS|.*pfet)/i.test(p.v):c.reverse??(p.n.includes('0')&&p.n.length===2?p.n[0]==='0':c.pins[0].wire.mean>c.pins[1].wire.mean)
    const first=railSide(p.n[0]),last=railSide(p.n[trans?2:1])
    if(first||last)c.flip=first?first>0:last<0
-   else if(c.stackFlip!==undefined)c.flip=c.stackFlip
    else if(c.towardRail!==undefined)c.flip=c.towardRail
+   else if(c.stackFlip!==undefined)c.flip=c.stackFlip
    for(const t of c.pins){
      const side=trans?(t.i===1?-1:t.i===3?1:0):t.i>1?t.i===2?-1:1:0
      const down=side?(t.below??t.wire.mean>c.row):(t.i===0?c.flip:!c.flip)
@@ -1616,7 +1808,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  }
  // Separate a crossing from the next tap by a distinct vertical pitch
  // even at Fit. Two horizontal runs must not almost meet on the same row.
- const pad=tight?20:28,gap=spread?27:10
+ const pad=tight?20:28,gap=spread?27:denseMOS?20:10
  let width=pad+left,height=pad
  const xx=channels.map(ch=>{
    ch.start=width
@@ -1638,7 +1830,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
          w.end={dir,x:dir<0?left:width-180+pad}
          xs.push(w.end.x)
        }else{
-         w.port={x:w.role==='in'?left:width-180+pad}
+         w.port={x:w.role!=='out'?left:width-180+pad}
          xs.push(w.port.x)
        }
      }
@@ -1670,36 +1862,8 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
    c.x=xx[c.col];c.y=yy[c.row];positions.set(c.p.id,c)
  }
  for(const w of routes){
+   if(w.flags){terminate(w);continue}
    function line(x,y,u,v){if(x!==u||y!==v)w.lines.push([x,y,u,v])}
-   if(w.flags){
-     for(const t of w.pins){
-       const before=w.lines.length
-       const dx=t.side,dir=t.down?1:-1,dy=railSide(w.n)||dir
-       t.px=t.c.x+dx*32;t.py=t.c.y+(dx?0:dir*32)
-       let x=t.c.x+dx*58,y=t.c.y+dy*46
-       if(!dx&&dir!==dy){
-         // A device may connect two distinct returns. Turn the opposite
-         // terminal back outside its body without exchanging its pin role.
-         x=t.c.x-42;y=t.c.y+dy*18
-         line(t.px,t.py,t.px,t.c.y+dir*42);line(t.px,t.c.y+dir*42,x,t.c.y+dir*42)
-         line(x,t.c.y+dir*42,x,y)
-       }else{
-         line(t.px,t.py,x,t.py);line(x,t.py,x,y)
-       }
-       if(t.implicit)for(let i=before;i<w.lines.length;i++)w.lines[i].implicit=true
-       w.flags.push({x,y,dx,dy,implicit:t.implicit,width:dx?40:Math.max(40,w.n.length*8+9)})
-     }
-     if(w.more){
-       // Branch from the stem, leaving the mark and its caption intact.
-       // Side taps turn back inside the cell, away from the routing channel.
-       const f=w.flags.find(f=>!f.dx)||w.flags.find(f=>!f.implicit)||w.flags[0]
-       const dir=f.dx?-f.dx:f.x<w.pins[w.flags.indexOf(f)].c.x?-1:1
-       const y=f.y-f.dy*8,x=f.x+dir*(f.dx?26:34)
-       w.end={dir,x,y:f.dx?f.y+f.dy*24:y,rail:true}
-       line(f.x,y,x,y);line(x,y,x,w.end.y);w.dots.push([f.x,y])
-     }
-     continue
-   }
    for(const [i,taps] of w.bands){
      const y=bands[i][taps.slot].y
      if(taps.port)taps.port.y=y
@@ -1842,6 +2006,16 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
        if(!attempt()){[a.row,b.row]=[b.row,a.row]}
      }
    }
+   if(mixedArray&&!chain&&!stacks&&winner.cross){
+     // Start with the actual refined route. Exchange cells only within
+     // one owner and never trade extra crossings for a shorter net.
+     for(const a of cells)for(const b of cells){
+       if(a.i>=b.i||a.p.id.split('@')[1]!==b.p.id.split('@')[1]||
+          Math.abs(a.col-b.col)+Math.abs(a.row-b.row)>3)continue
+       const swap=()=>{[a.row,b.row]=[b.row,a.row];[a.col,b.col]=[b.col,a.col]}
+       swap();if(!attempt())swap()
+     }
+   }
    return route(refined,spread)
  }
  // Bounded trial routing for small analog stages. Penalize backward steps
@@ -1849,6 +2023,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  const starts=cells.filter(c=>'VI'.includes(c.p.t)&&c.pins.some(t=>!t.wire.flags))
  const stages=clusters.some(b=>b.name==='Input pair')
  const twins=[]
+ const mixedArray=!!tree?.own.length&&tree.children.length&&cells.some(c=>c.p.mos)&&cells.some(c=>'CR'.includes(c.p.t))
  if(chain||N>36||N<3||(!stacks&&!starts.length&&!stages)||ps.some(p=>p.members))return finish()
  const queue=[...starts]
  for(const a of cells)if(a.p.t==='Q'&&!a.pins[2].wire.flags)for(const b of cells){
@@ -2013,17 +2188,17 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
      g.save();g.translate(x,y);g.strokeStyle=color;g.fillStyle=color;g.lineWidth=signal.has(w.n)||markedWire(w.n)?3:2
      const {d,named,depth}=w.symbol
      g.stroke(new Path2D(d))
-     if(named)label(w.n,0,dy*(depth+8)+4,12,'center',width?width-4:36)
+     if(named)label(w.n,0,dy*(depth+9)+4,reading?18:12,'center',width?width-4:36)
      g.restore()
    }
  }
  for(const w of layout.routes)if(w.port){
-   const input=w.role==='in',{x,y}=w.port
+   const input=w.role!=='out',{x,y}=w.port
    const color=markedWire(w.n)||(signal.has(w.n)?hot:'#233e56')
    const lit=signal.has(w.n)||wireColors.has(w.n)
    g.save();g.translate(input?x-18:x,y);g.lineJoin='miter'
    g.lineWidth=lit?3:1.9;g.strokeStyle=color;g.fillStyle='white'
-   const marker=new Path2D(portShape)
+   const marker=new Path2D(w.role==='io'?'M0 0L6 -7H12L18 0L12 7H6Z':portShape)
    g.fill(marker);g.stroke(marker)
    const size=reading?Math.min(26,fontAtFit(17)):17
    g.font=(lit?'700 ':'500 ')+size+'px "Segoe UI",sans-serif'
@@ -2060,7 +2235,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
      if(c.horizontal)label(p.caption||shortId,0,-25,15,'center')
      else label(p.caption||shortId,reading?13:15,reading?(hiddenBody?8:-6):'EG'.includes(p.t)?-18:-12,fontAtFit(15),'left',reading?65:76)
      const bodyRail=!hiddenBody&&c.pins[3]?.wire.flags
-     if(pathId&&z>.7)label(pathId.length>12?'…'+pathId.slice(-11):pathId,13,-26,11,'left',bodyRail?41:78)
+     if(pathId&&z>.7&&!(c.pins[3]?.side&&!bodyRail&&!hiddenBody&&z<1))label(pathId.length>12?'…'+pathId.slice(-11):pathId,13,-26,11,'left',bodyRail?41:78)
      if(!'QMJ'.includes(p.t)){
        const value=p.v
        label(bodyRail?value.split(/\s+/)[0]:value.length>12?value.slice(0,11)+'…':value,c.horizontal?0:15,c.horizontal?33:24,13,c.horizontal?'center':'left',bodyRail?39:76)
@@ -2080,7 +2255,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
          if(pin.wire.flags||pin.wire.omitted)continue
          const n=pin.wire.n
          g.fillStyle=markedWire(n)||(signal.has(n)?hot:'#415f78')
-         const short=netCaption(n,12)
+         const short=reading&&pin.wire.fitName||netCaption(n,12)
          if(pin.manual!==undefined){
            if(pin.manual){
              const [a,b,max]=pin.manual
@@ -2095,7 +2270,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
            // In an overview put names on the actual pin leads. Keep
            // D/G/S lettering for detail and avoid covering a nearby net.
            const px=pin.offset,py=pin.side?(pin.down?31:-31):(pin.down?60:-60)
-           const size=Math.min(27,14/z),width=pin.side?55:60
+           const size=Math.min(27,14/z),width=pin.side?55:64
            if(!signal.has(n)&&!wireColors.has(n))g.fillStyle='#143e58'
            if(pin.side===1||pathId&&py<0&&!pin.side||layout.routes.some(w=>w!==pin.wire&&w.lines.some(a=>{
              if(a.implicit&&!showBody)return false
@@ -2127,7 +2302,7 @@ function railAt(layout,x,y){
 }
 function hitPlane(e,{layout,svg,cx,cy,z}=drawingState()){
  const b=svg.getBoundingClientRect(),x=cx+(e.clientX-b.left-b.width/2)/z,y=cy+(e.clientY-b.top-b.height/2)/z
- for(const w of layout.routes)if(w.port&&Math.abs(y-w.port.y)<=14&&Math.abs(x-w.port.x+(w.role==='in'?56:-56))<=56)return ['net',w.n]
+ for(const w of layout.routes)if(w.port&&Math.abs(y-w.port.y)<=14&&Math.abs(x-w.port.x+(w.role!=='out'?56:-56))<=56)return ['net',w.n]
  const rail=railAt(layout,x,y)
  if(rail)return ['net',rail]
  const radius=Math.min(65,Math.max(28,6/z))
@@ -2211,6 +2386,7 @@ function explainPull(e,values){
 }
 function mosModels(src){
  const models=new Map([['NMOS','N'],['PMOS','P'],['SKY130_FD_PR__NFET_01V8','N'],['SKY130_FD_PR__PFET_01V8','P']])
+ for(const ch of ['N','P'])for(const name of [ch+'MOS_RVT',ch+'MOS_VTG','LVT'+ch+'FET','SKY130_FD_PR__'+ch+'FET_01V8_HVT','SKY130_FD_PR__'+ch+'FET_01V8_LVT'])models.set(name,ch)
  const declared=new Set
  for(const m of src.matchAll(/^[ \t]*\.model[ \t]+(\S+)[ \t]+([^\s(]+)/gim)){
    const name=m[1].toUpperCase(),type=m[2].toUpperCase()
@@ -2391,7 +2567,9 @@ function routedGates(columns,drive,tools){
  if(rows.some(a=>a.length>(tools.inline?5:4)))return
  const ordered=a=>a.length<2?[a]:a.flatMap(x=>ordered(a.filter(v=>v!==x)).map(list=>[x,...list]))
  // Try each vertical order at a layer, retaining its best preceding order.
- const height=t=>t.g?(block?222:150):50
+ // Match the block pin pitch for a single pass-through row so the
+ // adjacent input pair stays level with its preceding outputs.
+ const height=t=>t.g?(block?222:150):block?46:50
  const h=24+Math.max(...rows.map(a=>a.reduce((v,r)=>v+height(r),0)))
  let options=[{cost:0,list:[],stack:[]}]
  for(const row of rows){
@@ -2504,8 +2682,12 @@ function routedGates(columns,drive,tools){
      const used=[]
      for(const n of inputs){
        const a=taps.get(n),y=block&&a.length===2?(a[0][1]+a[1][1])/2:a[Math.round((a.length-1)*inputs.indexOf(n)/Math.max(1,inputs.length-1))][1]
-       if(used.some(v=>Math.abs(v-y)<32))return
-       used.push(y);sources.get(n).y=y;names.push(label(n,56,y,-1))
+       // Two paths can request the same fanout midpoint. Reserve the
+       // actual endpoint row of one branch before abandoning this layer.
+       const free=t=>t>=12&&t<=h-12&&!used.some(v=>Math.abs(v-t)<32)
+       const py=free(y)?y:block?a.map(t=>t[1]).find(free):undefined
+       if(py===undefined)return
+       used.push(py);sources.get(n).y=py;names.push(label(n,56,py,-1))
      }
    }
    if(nets.length>5)return
@@ -2644,90 +2826,115 @@ function switchLoad(r,{text,net,label,wire,mark}){
 }
 // Recognize a pass pair, two complementary branches and two inverters by
 // connectivity. This only chooses placement. No storage semantics are assumed.
-function feedbackDrawing(r,{wire,text,net,label,mark}){
- const rest=r.banks.filter(p=>!p.gate)
- if(rest.length!==8||r.found.length!==2||r.found.some(g=>g.family!=='INV')||
-    rest.some(p=>p.t!=='M'||!p.mos||railSide(p.n[3])!==(p.mos==='P'?-1:1)))return
- const ends=p=>[p.n[0],p.n[2]]
- const joins=(p,a,b)=>a!==b&&ends(p).includes(a)&&ends(p).includes(b)
+// A transmission pair shares its diffusion endpoints, but its P and N
+// controls may be in either order. Read each branch independently. This
+// matcher places devices only and makes no claim about storage behavior.
+function feedbackParts(ps){
+ if(ps.length!==12||ps.some(p=>p.t!=='M'||!p.mos||p.n.length!==4||p.n[0]===p.n[2]))return
+ const P=ps.filter(p=>p.mos==='P'),N=ps.filter(p=>p.mos==='N')
+ if(P.length!==6||N.length!==6)return
+ const v=P[0].n[3],gnd=N[0].n[3]
+ if(railSide(v)!==-1||railSide(gnd)!==1||P.some(p=>p.n[3]!==v)||N.some(p=>p.n[3]!==gnd))return
+ const has=(p,n)=>p.n[0]===n||p.n[2]===n
  const other=(p,n)=>p.n[0]===n?p.n[2]:p.n[0]
- for(const clk of r.found){
-   const ff=r.found.find(g=>g!==clk)
-   const q=ff.inputs[0],qb=ff.output,ck=clk.inputs[0],bar=clk.output
-   const match=(type,gate,node)=>rest.filter(p=>p.mos===type&&p.n[1]===gate&&ends(p).includes(node))
-   const pt=match('P',bar,q)[0],nt=match('N',ck,q)[0]
-   if(!pt||!nt)continue
-   const db=other(pt,q)
-   if(!joins(nt,db,q))continue
-   const fp=match('P',qb,q)[0],fn=match('N',qb,q)[0]
-   if(!fp||!fn)continue
-   const np=other(fp,q),nn=other(fn,q)
-   const cp=match('P',bar,np)[0],cn=match('N',ck,nn)[0]
-   const ip=rest.find(p=>p!==pt&&p.mos==='P'&&ends(p).includes(db))
-   if(!ip||!cp||!cn)continue
-   const din=ip.n[1],inn=match('N',din,db)[0]
-   if(!inn||new Set([ip,inn,pt,nt,cp,cn,fp,fn]).size!==8)continue
-   const v=other(ip,db),gnd=other(inn,db)
-   if(!joins(cp,v,np)||!joins(cn,gnd,nn)||railSide(v)!==-1||railSide(gnd)!==1||
-      rest.some(p=>p.n[3]!== (p.mos==='P'?v:gnd))||
-      new Set([din,db,q,qb,ck,bar,np,nn,v,gnd]).size!==10)continue
-   const positions=new Map,cells=[],paths=[],art=[],labels=[],pins=[],segments=[]
-   function put(p,x,y){
-     const cell={x,y,p};positions.set(p.id,cell);cells.push(cell)
+ const pair=(p,a,b)=>has(p,a)&&has(p,b)
+ const controls=(p,n)=>[p.n[1],n.n[1]]
+ for(const pt of P){
+   const nt=N.find(n=>pair(n,pt.n[0],pt.n[2]))
+   if(!nt)continue
+   const lines=controls(pt,nt)
+   if(lines[0]===lines[1])continue
+   const kp=P.find(p=>has(p,v)&&lines.includes(p.n[1])&&lines.includes(other(p,v)))
+   if(!kp)continue
+   const ck=kp.n[1],bar=other(kp,v),kn=N.find(n=>n.n[1]===ck&&pair(n,gnd,bar))
+   if(!kn||bar===ck)continue
+   for(const db of [pt.n[0],pt.n[2]]){
+     const q=other(pt,db),ip=P.find(p=>pair(p,v,db)),op=P.find(p=>p.n[1]===q&&has(p,v))
+     if(!ip||!op)continue
+     const qb=other(op,v),din=ip.n[1]
+     const inn=N.find(n=>n.n[1]===din&&pair(n,gnd,db)),on=N.find(n=>n.n[1]===q&&pair(n,gnd,qb))
+     const fp=P.find(p=>p.n[1]===qb&&has(p,q)),fn=N.find(n=>n.n[1]===qb&&has(n,q))
+     if(!inn||!on||!fp||!fn)continue
+     const np=other(fp,q),nn=other(fn,q)
+     const cp=P.find(p=>pair(p,v,np)),cn=N.find(n=>pair(n,gnd,nn))
+     if(!cp||!cn||cp.n[1]===cn.n[1]||!controls(cp,cn).every(n=>lines.includes(n)))continue
+     if(new Set([pt,nt,kp,kn,ip,inn,op,on,fp,fn,cp,cn]).size!==12||
+        new Set([din,db,q,qb,ck,bar,np,nn,v,gnd]).size!==10||
+        [din,db,q,qb,ck,bar,np,nn].some(n=>railSide(n)))continue
+     return {pt,nt,kp,kn,ip,inn,op,on,fp,fn,cp,cn,din,db,q,qb,ck,bar,np,nn,v,gnd}
    }
-   function line(n,...coords){
-     for(let i=2;i<coords.length;i+=2)segments.push([n,...coords.slice(i-2,i+2)])
-     paths.push(wire(n,'M'+coords.join(' ')))
-   }
-   function tap(n,x,y){labels.push(net(n,'<circle cx="'+x+'" cy="'+y+'" r="4.5" style="fill:currentColor;stroke:none"/>'))}
-   function name(n,x,y){labels.push(net(n,text(x,y,n.split('/').at(-1),16)))}
-   function inv(p,x,y){
-     put(p,x,y);art.push(gateSymbol(p,x,y,text).html)
-     pins.push([p.id,0,p.inputs[0],x-36,y],[p.id,1,p.output,x+53,y])
-   }
-   function mos(p,x,y,first,second,rot=0){
-     put(p,x,y)
-     const reverse=p.n[0]!==first
-     const coords=rot?[[x-32,y],[x,y+rot*32],[x+32,y]]:[[x,y-32],[x-32,y],[x,y+32]]
-     if(reverse)[coords[0],coords[2]]=[coords[2],coords[0]]
-     coords.forEach(([a,b],i)=>pins.push([p.id,i,p.n[i],a,b]))
-     const transform=rot?'rotate('+(-90*rot)+') scale(1 '+(reverse?rot:-rot)+')':'scale(1 '+(reverse?-1:1)+')'
-     const id=p.id.split('@')[0]
-     art.push('<g class="part" data-part="'+esc(p.id)+'" transform="translate('+x+' '+y+')"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><path transform="'+transform+'" d="'+mosPath(p.mos)+'"/>'+text(rot?47:54,rot?-24:5,id.length>9?id.slice(0,8)+'…':id,14)+'</g>')
-   }
-   function power(n,x,y,dy){
-     segments.push([n,x,y,x,y+dy*23])
-     paths.push(wire(n,'M'+x+' '+y+'v'+dy*23),mark(n,x,y+dy*23))
-   }
-   inv(clk,210,94);inv(ff,730,360)
-   mos(ip,210,265,v,db);mos(inn,210,455,db,gnd)
-   mos(pt,460,285,db,q,-1);mos(nt,460,435,db,q,1)
-   mos(cp,950,170,v,np);mos(fp,950,290,np,q)
-   mos(fn,950,430,q,nn);mos(cn,950,550,nn,gnd)
-   power(v,210,233,-1);power(gnd,210,487,1)
-   power(v,950,138,-1);power(gnd,950,582,1)
-   labels.push(label(din,58,360,-1),label(ck,58,94,-1),label(q,1182,360,1),label(qb,1182,682,1))
-   line(din,96,360,132,360);line(din,178,265,132,265,132,455,178,455);tap(din,132,360)
-   line(db,210,297,210,423);line(db,210,360,360,360);tap(db,210,360);name(db,282,347)
-   line(db,428,285,360,285,360,435,428,435);tap(db,360,360)
-   line(q,492,285,565,285,565,435,492,435);tap(q,565,360)
-   line(q,565,360,694,360);tap(q,615,360)
-   line(q,615,360,615,215,860,215,860,360,1144,360);name(q,740,204)
-   line(q,950,322,950,398);tap(q,950,360)
-   line(qb,783,360,815,360,815,682,1144,682);name(qb,838,623)
-   line(qb,918,290,892,290,892,430,918,430)
-   line(qb,815,430,892,430);tap(qb,815,430);tap(qb,892,430)
-   line(np,950,202,950,258);name(np,990,235)
-   line(nn,950,462,950,518);name(nn,990,496)
-   line(bar,263,94,765,94,765,170,918,170);name(bar,350,82)
-   line(bar,460,94,460,253);tap(bar,460,94)
-   line(ck,96,94,174,94);line(ck,112,94,112,596,687,596,687,550,918,550)
-   tap(ck,112,94);line(ck,460,467,460,596);tap(ck,460,596);name(ck,350,586)
-   return {positions,cells,w:1250,h:733,html:paths.join('')+art.join('')+labels.join(''),logic:true,pins,segments,mixed:'pass-feedback'}
  }
 }
-
-
+function feedbackDrawing(r,{wire,text,net,label,mark}){
+ if(r.banks.length!==10||r.found.length!==2||r.found.some(g=>g.family!=='INV'))return
+ const parts=feedbackParts(r.banks.flatMap(g=>g.gate?g.members:[g]))
+ if(!parts)return
+ const {pt,nt,ip,inn,fp,fn,cp,cn,din,db,q,qb,ck,bar,np,nn,v,gnd}=parts
+ const clk=r.found.find(g=>g.inputs[0]===ck&&g.output===bar)
+ const ff=r.found.find(g=>g.inputs[0]===q&&g.output===qb)
+ if(!clk||!ff)return
+ // Keep the switch connected to the upper return lead on top. Its
+ // polarity comes from the device, independent of where it is placed.
+ const [top,bot]=pt.n[1]===cp.n[1]?[pt,nt]:[nt,pt]
+ const upper=cp.n[1],lower=cn.n[1],clockY=upper===bar?94:596
+ const positions=new Map,cells=[],paths=[],art=[],labels=[],pins=[],segments=[]
+ function put(p,x,y){
+   const cell={x,y,p};positions.set(p.id,cell);cells.push(cell)
+ }
+ function line(n,...coords){
+   for(let i=2;i<coords.length;i+=2)segments.push([n,...coords.slice(i-2,i+2)])
+   paths.push(wire(n,'M'+coords.join(' ')))
+ }
+ function tap(n,x,y){labels.push(net(n,'<circle cx="'+x+'" cy="'+y+'" r="4.5" style="fill:currentColor;stroke:none"/>'))}
+ function name(n,x,y){labels.push(net(n,text(x,y,n.split('/').at(-1),16)))}
+ function inv(p,x,y){
+   put(p,x,y);art.push(gateSymbol(p,x,y,text).html)
+   pins.push([p.id,0,p.inputs[0],x-36,y],[p.id,1,p.output,x+53,y])
+ }
+ function mos(p,x,y,first,second,rot=0){
+   put(p,x,y)
+   const reverse=p.n[0]!==first
+   const coords=rot?[[x-32,y],[x,y+rot*32],[x+32,y]]:[[x,y-32],[x-32,y],[x,y+32]]
+   if(reverse)[coords[0],coords[2]]=[coords[2],coords[0]]
+   coords.forEach(([a,b],i)=>pins.push([p.id,i,p.n[i],a,b]))
+   const transform=rot?'rotate('+(-90*rot)+') scale(1 '+(reverse?-rot:rot)+')':'scale(1 '+(reverse?-1:1)+')'
+   const id=p.id.split('@')[0]
+   art.push('<g class="part" data-part="'+esc(p.id)+'" transform="translate('+x+' '+y+')"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><path transform="'+transform+'" d="'+mosPath(p.mos)+'"/>'+text(rot?47:54,rot?-24:5,id.length>9?id.slice(0,8)+'…':id,14)+'</g>')
+ }
+ function power(n,x,y,dy){
+   segments.push([n,x,y,x,y+dy*23])
+   paths.push(wire(n,'M'+x+' '+y+'v'+dy*23),mark(n,x,y+dy*23))
+ }
+ inv(clk,210,clockY);inv(ff,730,360)
+ mos(ip,210,265,v,db);mos(inn,210,455,db,gnd)
+ mos(top,460,285,db,q,-1);mos(bot,460,435,db,q,1)
+ mos(cp,950,170,v,np);mos(fp,950,290,np,q)
+ mos(fn,950,430,q,nn);mos(cn,950,550,nn,gnd)
+ power(v,210,233,-1);power(gnd,210,487,1)
+ power(v,950,138,-1);power(gnd,950,582,1)
+ labels.push(label(din,58,360,-1),label(ck,58,clockY,-1),label(q,1182,360,1),label(qb,1182,682,1))
+ line(din,96,360,132,360);line(din,178,265,132,265,132,455,178,455);tap(din,132,360)
+ line(db,210,297,210,423);line(db,210,360,360,360);tap(db,210,360);name(db,282,347)
+ line(db,428,285,360,285,360,435,428,435);tap(db,360,360)
+ line(q,492,285,565,285,565,435,492,435);tap(q,565,360)
+ line(q,565,360,694,360);tap(q,615,360)
+ line(q,615,360,615,215,860,215,860,360,1144,360);name(q,740,204)
+ line(q,950,322,950,398);tap(q,950,360)
+ line(qb,783,360,815,360,815,682,1144,682);name(qb,838,623)
+ line(qb,918,290,892,290,892,430,918,430)
+ line(qb,815,430,892,430);tap(qb,815,430);tap(qb,892,430)
+ line(np,950,202,950,258);name(np,990,235)
+ line(nn,950,462,950,518);name(nn,990,496)
+ // Continue the input lead around the corner in a single stroke. A new
+ // masked SVG path at the elbow would erase the end of the preceding one.
+ line(ck,96,clockY,174,clockY);tap(ck,112,clockY)
+ const start=n=>n===bar?[263,clockY]:[112,clockY,112,690-clockY]
+ line(upper,...start(upper),765,94,765,170,918,170);name(upper,350,82)
+ line(upper,460,94,460,253);tap(upper,460,94)
+ line(lower,...start(lower),687,596,687,550,918,550)
+ line(lower,460,467,460,596);tap(lower,460,596);name(lower,350,586)
+ return {positions,cells,w:1250,h:733,html:paths.join('')+art.join('')+labels.join(''),logic:true,pins,segments,mixed:'pass-feedback'}
+}
 
 // Route capacitors directly at the input or output tap of a linear gate chain.
 function loadedChain(columns,r,{wire,text,net,label,mark}){
@@ -3746,7 +3953,7 @@ function parameterEngine(){
  }
  function validate(def,over){
    for(const [k,f] of over){
-     if(!def.defaults.has(k)||k==='M')fail('Line '+(f.i+1)+' — '+(k==='M'?'Subcircuit multiplicity M is unsupported.':'Unknown override '+k+'. Declare it on .subckt.'))
+     if(!def.defaults.has(k)&&!def.params?.has(k)||k==='M')fail('Line '+(f.i+1)+' — '+(k==='M'?'Subcircuit multiplicity M is unsupported.':'Unknown override '+k+'. Declare it on .subckt.'))
    }
  }
  function scope(parent,d,over,path){
@@ -3757,7 +3964,8 @@ function parameterEngine(){
    }
    for(const [k,f] of d.params||[]){
      if(env.own.has(k))fail('Line '+(f.i+1)+' — Ambiguous local parameter '+k)
-     env.own.set(k,{field:f,env})
+     const o=over?.get(k)
+     env.own.set(k,{field:o||f,env:o?parent:env,defaultField:o?f:null})
    }
    return env
  }
@@ -3848,6 +4056,7 @@ const spMath=parameterEngine()
 
 
 function parseHierarchy(src,name){
+ const notices=[]
  const needsHeader=/^\s*\.subckt\s/im.test(src)
  if(!needsHeader||!(/^\s*x\S+/im.test(src)||/^\s*\.(?:param\b|subckt[^\n]*(?:=|params:))|^\s*\+[^\n]*=/im.test(src)))return null
  const defs=new Map,main={name:'Top',pins:[],cards:[],line:1,params:new Map},globals=new Set(['0']),models=[],raw=src.split('\n')
@@ -3859,9 +4068,22 @@ function parseHierarchy(src,name){
    const line=clean(i)
    if(!line||line.startsWith('*'))continue
    if(line[0]==='+')fail(i+1,'Stray continuation')
-   const indices=cardRows(raw,i),first=i
-   const t=indices.map((k,j)=>clean(k).slice(j?1:0)).join(' ')
-   i=indices.at(-1)
+   const first=i,segments=[line]
+   // A trailing backslash joins the next line without consuming its first
+   // character. Preserve physical line numbers in the untouched source.
+   for(;;){
+     const more=segments.at(-1).endsWith('\\')
+     let j=i+1
+     while(j<raw.length&&(!clean(j)||clean(j).startsWith('*')))j++
+     if(j>=raw.length||!more&&!clean(j).startsWith('+')){
+       if(more)fail(i+1,'Unfinished continuation')
+       break
+     }
+     if(more)segments[segments.length-1]=segments.at(-1).slice(0,-1)
+     segments.push(clean(j).replace(/^\+/,'').trim())
+     i=j
+   }
+   const t=segments.join(' ').trim()
    const [id,...args]=t.split(/[\s,]+/),key=upper(id)
    if(key==='.SUBCKT'){
      if(def!==main||!args.length)fail(first+1,'Invalid subcircuit declaration.')
@@ -3869,11 +4091,16 @@ function parseHierarchy(src,name){
      if(defs.has(n)||new Set(pins).size!==pins.length)fail(first+1,'Duplicate definition or formal port.')
      def={name:n,pins,cards:[],line:first+1,defaults:h.fields,params:new Map};defs.set(n,def)
    }else if(key==='.ENDS'){
-     if(def===main||args[0]&&upper(args[0])!==def.name)fail(first+1,'Mismatched .ends')
+     if(def===main)fail(first+1,'Mismatched .ends')
+     if(args[0]&&upper(args[0])!==def.name){
+       if((src.match(/^[ \t]*\.subckt\s/gim)||[]).length!==1||args.length!==1)fail(first+1,'Mismatched .ends')
+       notices.push('Source line '+(first+1)+' — .ends '+args[0]+' differs from the only open definition, '+def.name+'. Drawing that definition.')
+     }
      def.end=first+1;def=main
    }else if(key==='.GLOBAL'){for(const n of args)globals.add(upper(n))}
    else if(key==='.MODEL')models.push(t)
    else if(key==='.PARAM')spMath.add(def.params,spMath.assignments(t.slice(id.length),first,'parameter'))
+   else if(['.OPTION','.OPTIONS','.TEMP'].includes(key))notices.push('Source line '+(first+1)+' — '+key+' ignored. Connectivity view only.')
    else if(key==='.END')break
    else if(!['.TITLE','.TRAN','.OP'].includes(key))def.cards.push({text:t,line:first+1})
  }
@@ -3881,7 +4108,7 @@ function parseHierarchy(src,name){
  function isCall(c){
    if(!/^x/i.test(c.text))return false
    const fields=c.text.split(/[\s,]+/)
-   if(/^sky130_fd_pr__(?:[np]fet_01v8|special_nfet_latch|special_pfet_pass)$/i.test(fields[5]||'')&&!defs.has(upper(fields[5]))&&!defs.has(upper(fields.at(-1))))return false
+   if(/^sky130_fd_pr__(?:[np]fet_01v8(?:_hvt|_lvt)?|special_nfet_latch|special_pfet_pass)$/i.test(fields[5]||'')&&!defs.has(upper(fields[5]))&&!defs.has(upper(fields.at(-1))))return false
    return true
  }
  if(![main,...defs.values()].some(d=>d.cards.some(isCall))&&(!defs.size||main.cards.length))return null
@@ -3914,7 +4141,7 @@ function parseHierarchy(src,name){
    if(roots.length!==1)throw Error('Expected one top-level definition. Check for recursion or multiple roots.')
    top=roots[0]
  }
- const nodes=new Map,tree={src,name:name||raw[0].replace(/^\*\s*/,'').trim()||'Circuit',nodes,models,defs,history:[],bits:new Map}
+ const nodes=new Map,tree={src,notices,name:name||raw[0].replace(/^\*\s*/,'').trim()||'Circuit',nodes,models,defs,history:[],bits:new Map}
  let total=0,size=0
  function visit(d,path,binding,parent,c,anc){
    if(anc.includes(d))fail(c.line,'Recursive instance of '+d.name)
@@ -3923,6 +4150,14 @@ function parseHierarchy(src,name){
    const node={path,def:d,parent,call:c,binding,children:[],flat:[],own:[],id:c?.id||'Top'}
    node.env=spMath.scope(parent?.env||(d===main?null:spMath.scope(null,main,null,'')),d,c?.over,path)
    nodes.set(path,node)
+   // Report unresolved bare parameter aliases while preserving MOS card text.
+   for(const [key,f] of d.params)if(!c?.over?.has(key)&&/^[a-z_]\w*$/i.test(f.expr)){
+     const value=spMath.value('{'+key+'}',node.env,'R')
+     if(value?.error){
+       const notice='Source line '+(f.i+1)+' — '+key+' unresolved. '+value.error+'.'
+       if(notices.length<100&&!notices.includes(notice))notices.push(notice)
+     }
+   }
    const resolve=n=>{
      if(n.includes('/')||n.includes('@'))fail(d.line,'Reserved separator in net '+n)
      return globals.has(n)?n:binding.get(n)??(path?path+'/'+n:n)
@@ -4215,6 +4450,117 @@ document.querySelector('#definition').onclick=()=>{
 
 // Connected layout for small instance graphs. Use port bindings for every
 // connection, including subcircuits whose internals have no logic model.
+// Draw shared-output branches as blocks, without assigning switch semantics.
+// A pass path, a shared bus and a feedback branch can all have one reader.
+// Decide which pins connect by bound signal nets, including swapped controls.
+function sharedBranches(nodes,{wire,label,text,net},boundary){
+ if(nodes.length<3||nodes.length>5||nodes.some(a=>a.bidirectional||a.right.length!==1||
+   ![1,3].includes(a.left.length)||new Set([...a.left,...a.right].map(p=>p.n)).size!==1+a.left.length))return
+ const parent=nodes[0].child.parent
+ const unary=nodes.filter(a=>a.left.length===1),branches=nodes.filter(a=>a.left.length===3)
+ const input=a=>a.left[0].n,output=a=>a.right[0].n,has=(a,n)=>a.left.some(p=>p.n===n)
+ if(!branches.length||branches.length>2||output(branches[0])!==output(branches.at(-1)))return
+ const q=output(branches[0]),read=unary.find(a=>input(a)===q)
+ if(!read)return
+ const qb=output(read),back=branches.find(a=>has(a,qb)),pass=branches.find(a=>a!==back)
+ if(!pass||has(pass,qb))return
+ const clock=unary.find(a=>a!==read&&branches.every(b=>has(b,input(a))&&has(b,output(a))))
+ const front=unary.find(a=>a!==clock&&a!==read)
+ const distinct=(...pins)=>new Set(pins).size===pins.length
+ const bodies=[],links=[],names=[],positions=new Map(),mini=[]
+ const lo=boundary?0:86
+ let w,h,hi,io
+ function bounds(width,height,ports){
+   w=width;h=height;hi=boundary?w:w-86;io=new Map(ports)
+   if(io.size!==ports.length)return false
+   if(!boundary&&!parent.binding.size)return true
+   const directions=portDirections(parent)
+   const external=boundary||Array.from(parent.binding,([formal,n])=>{
+     const d=directions.get(formal)
+     return {n,side:!d?0:/^O/.test(d)?1:/^(B|INOUT)$/.test(d)?2:-1}
+   })
+   return external.length===io.size&&new Set(external.map(p=>p.n)).size===io.size&&
+     external.every(p=>io.has(p.n)&&(!p.side||io.get(p.n)[0]===p.side))
+ }
+ const dot=(n,x,y)=>names.push(net(n,'<circle cx="'+x+'" cy="'+y+'" r="4.5" style="fill:currentColor;stroke:none"/>'))
+ const tag=(n,x,y)=>names.push(net(n,netLabel(n,x,y,0,94,15)))
+ function place(a,x,y,inputs,step=32){
+   const child=a.child
+   for(const p of child.flat)positions.set(p.id,{x,y})
+   // Existing recognized leaf gates retain double-click navigation inside a frame.
+   const g=boundary&&!child.children.length&&logicMode?.lookup.get(child.flat[0]?.id)
+   if(inputs.length===1&&g?.family==='INV'&&g.members.length===child.own.length&&
+      g.inputs[0]===input(a)&&g.output===output(a)){
+     bodies.push(gateSymbol({...g,closed:child},x,y,text).html)
+     return [x+gateStart(g),x+gateEnd(g)]
+   }
+   const many=inputs.length>1,l=x-82,r=x+82,t=y-(many?step<0?122:66:76),height=many?180:144
+   const box='<rect x="'+l+'" y="'+t+'" width="164" height="'+height+'" rx="10"/>'
+   mini.push(box.replace('/>',' fill="#759bae"/>'))
+   const pin=(p,side,cy)=>text(x+side*69,cy+5,netCaption(p.formal,8),14,side<0?'start':'end')
+   bodies.push('<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title>'+box+
+     text(x,t-14,netCaption(child.id,14),17)+text(x,t+28,netCaption(child.def.name,13),18)+
+     inputs.map((n,i)=>pin(a.left.find(p=>p.n===n),-1,y+step*i)).join('')+pin(a.right[0],1,y)+
+     text(x,t+height-15,child.flat.length+' devices',13)+'</g>')
+   return [l,r]
+ }
+ if(back){
+   if(!clock)return
+   const ck=input(clock),bar=output(clock),db=pass.left.find(p=>p.n!==ck&&p.n!==bar)?.n
+   if(!db||front&&output(front)!==db||!distinct(ck,bar,q,qb,db,...(front?[input(front)]:[])))return
+   const din=front?input(front):db
+   if(!bounds(1280,596,[[din,[-1,140]],[ck,[-1,466]],[q,[1,140]],[qb,[1,286]]]))return
+   const f=front&&place(front,214,140,[din])
+   const [pl,pr]=place(pass,480,140,[db,bar,ck])
+   const [cl,cr]=place(clock,214,466,[ck])
+   const [rl,rr]=place(read,744,286,[q])
+   const [bl,br]=place(back,1024,434,[qb,bar,ck])
+   if(front){
+     links.push(wire(din,'M'+lo+' 140H'+f[0]),wire(db,'M'+f[1]+' 140H'+pl))
+     tag(db,(f[1]+pl)/2,122)
+   }else links.push(wire(din,'M'+lo+' 140H'+pl))
+   // Put the output takeoffs on the right, including nets used inside the loop.
+   links.push(wire(q,'M'+pr+' 140H'+hi+'M612 140V286H'+rl+'M'+br+' 434H1146V140'),
+     wire(qb,'M'+rr+' 286H'+hi+'M883 286V434H'+bl))
+   dot(q,612,140);dot(q,1146,140);dot(qb,883,286)
+   links.push(wire(ck,'M'+lo+' 466H'+cl+'M106 466V566H365V204H'+pl+'M365 498H'+bl),
+     wire(bar,'M'+cr+' 466H'+bl+'M332 466V172H'+pl))
+   dot(ck,106,466);dot(ck,365,498);dot(bar,332,466)
+   tag(bar,638,448);tag(ck,638,518)
+ }else if(branches.length===1){
+   if(!front||unary.length!==2||!has(pass,output(front)))return
+   const din=input(front),db=output(front),[a,b]=pass.left.filter(p=>p.n!==db).map(p=>p.n)
+   if(!distinct(din,db,a,b,q,qb)||!bounds(964,308,[[din,[-1,140]],[a,[-1,238]],[b,[-1,272]],[qb,[1,140]]]))return
+   const [fl,fr]=place(front,214,140,[din]),[pl,pr]=place(pass,482,140,[db,a,b]),[rl,rr]=place(read,750,140,[q])
+   links.push(wire(din,'M'+lo+' 140H'+fl),wire(db,'M'+fr+' 140H'+pl),wire(q,'M'+pr+' 140H'+rl),
+     wire(qb,'M'+rr+' 140H'+hi),wire(a,'M'+lo+' 238H330V172H'+pl),wire(b,'M'+lo+' 272H365V204H'+pl))
+   tag(db,(fr+pl)/2,122);tag(q,(pr+rl)/2,122)
+ }else{
+   if(front)return
+   const [a,b]=branches,common=a.left.filter(p=>has(b,p.n)).map(p=>p.n)
+   if(common.length!==2)return
+   const d=inputOf(a),e=inputOf(b)
+   function inputOf(g){return g.left.find(p=>!common.includes(p.n)).n}
+   const hiCtl=clock?output(clock):common[0],loCtl=clock?input(clock):common[1]
+   if(!distinct(d,e,hiCtl,loCtl,q,qb)||!bounds(964,596,[[d,[-1,140]],[e,[-1,490]],[loCtl,[-1,clock?312:350]],[qb,[1,312]],...(clock?[]:[[hiCtl,[-1,276]]])]))return
+   const [al,ar]=place(a,482,140,[d,hiCtl,loCtl]),[bl,br]=place(b,482,490,[e,hiCtl,loCtl],-32)
+   const [rl,rr]=place(read,750,312,[q])
+   const cy=clock?312:276
+   const buffer=clock&&place(clock,214,312,[loCtl])
+   links.push(wire(d,'M'+lo+' 140H'+al),wire(e,'M'+lo+' 490H'+bl),wire(q,'M'+ar+' 140H614V490H'+br+'M614 312H'+rl),
+     wire(qb,'M'+rr+' 312H'+hi),wire(hiCtl,'M'+al+' 172H332V458H'+bl+'M'+(buffer?buffer[1]:lo)+' '+cy+'H332'),
+     wire(loCtl,'M'+al+' 204H366V426H'+bl+(buffer?'M'+lo+' 312H'+buffer[0]+'M106 312V398H366':'M'+lo+' 350H366')))
+   dot(q,614,312);dot(hiCtl,332,cy);dot(loCtl,366,clock?398:350)
+   if(buffer){dot(loCtl,106,312);tag(hiCtl,364,154)}
+   tag(q,614,119)
+ }
+ for(const [n,[side,y]] of io){
+   if(boundary)boundary.find(p=>p.n===n).y=y
+   else names.push(label(n,side<0?lo-37:hi+37,y,side))
+ }
+ const overview=mini.join('')
+ return {w,h,positions,blocks:true,overview,pins:boundary,html:links.join('')+bodies.join('')+names.join('')}
+}
 function connectedInstances(sorted,{text,wire,label,explain}){
  if(sorted.length<2)return
  if(sorted.length>14)return explain('More than 14 blocks in this scope.')
@@ -4232,6 +4578,90 @@ function connectedInstances(sorted,{text,wire,label,explain}){
      heading(child.def.name,y-55,19)+heading(child.id,y-100,18)+pins+text(x,y+52,child.flat.length===1?'1 device':child.flat.length+' devices',13)+'</g>'
  }
  const result=(html,w,h)=>({positions,w,h,html,blocks:true,overview:overview.join('')})
+ // Repeated linear stages with a shared bias or enable. Check every
+ // endpoint before laying out a single trunk. Retain observable taps.
+ if(sorted.length>=3&&sorted.every(a=>!a.bidirectional&&a.right.length===1&&a.left.length===2&&a.left[0].n!==a.left[1].n)){
+   const common=sorted[0].left.find(p=>sorted.every(a=>a.left.some(t=>t.n===p.n)))
+   const out=a=>a.right[0].n
+   if(common&&sorted.every(a=>out(a)!==common.n)){
+     const input=a=>a.left.find(p=>p.n!==common.n)
+     const bySignal=new Map(sorted.map(a=>[input(a).n,a]))
+     const drivers=new Set(sorted.map(out))
+     const start=sorted.filter(a=>!drivers.has(input(a).n))
+     if(start.length===1&&bySignal.size===sorted.length&&drivers.size===sorted.length){
+       const chain=[]
+       for(let a=start[0];a&&!chain.includes(a);a=bySignal.get(out(a)))chain.push(a)
+       if(chain.length===sorted.length&&!bySignal.has(out(chain.at(-1)))){
+         let art='',leads='',names=label(input(start[0]).n,49,144,-1)+label(common.n,49,308,-1)
+         let last=86,bus=''
+         const heading=(v,x,y,size)=>text(x,y,size===20?netCaption(v,14):netCaption(v,20),size).replace('<text ',v.length*size*.64>151?'<text textLength="151" lengthAdjust="spacingAndGlyphs" ':'<text ')
+         for(const [i,a] of chain.entries()){
+           const {child}=a,x=204+249*i,l=x-84,r=x+84,feed=l-20,y=144
+           for(const p of child.flat)positions.set(p.id,{x,y})
+           const box='x="'+l+'" y="74" width="168" height="168"'
+           overview.push('<rect '+box+' fill="#759bae"/>')
+           art+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect '+box+' rx="10"/>'+
+             heading(child.id,x,56,20)+heading(child.def.name,x,104,18)+text(x,224,child.flat.length+' devices',15)+
+             text(l+12,150,netCaption(input(a).formal,7),16,'start')+text(l+12,190,netCaption(a.left.find(p=>p.n===common.n).formal,9),16,'start')+
+             text(r-12,150,netCaption(a.right[0].formal,7),16,'end')+'</g>'
+           leads+=wire(input(a).n,'M'+last+' 144H'+l)
+           bus+='M'+feed+' 308V184H'+l
+           if(i)names+=label(input(a).n,(last+l)/2,124)
+           if(i<chain.length-1)names+=net(common.n,'<circle cx="'+feed+'" cy="308" r="4.5" style="fill:currentColor;stroke:none"/>')
+           last=r
+         }
+         leads+=wire(common.n,'M86 308H'+(last-188)+bus)+wire(out(chain.at(-1)),'M'+last+' 144h32')
+         names+=label(out(chain.at(-1)),last+69,144,1)
+         return result(leads+art+names,last+122,348)
+       }
+     }
+   }
+ }
+ // Differential or parallel signal paths through two cells. Separate
+ // the common controls above and below the bank of straight paths.
+ if(sorted.length===2&&sorted.every(a=>!a.bidirectional&&a.right.length>=2&&a.right.length<=4&&
+    a.left.length>a.right.length&&new Set([...a.left,...a.right].map(p=>p.n)).size===a.left.length+a.right.length)){
+   for(const [first,second] of [sorted,[sorted[1],sorted[0]]]){
+     const match=(ports,n)=>ports.find(p=>p.n===n)
+     const common=first.left.filter(p=>match(second.left,p.n))
+     const input=first.left.filter(p=>!match(common,p.n)),out=second.right
+     const mid=first.right.map(p=>match(second.left,p.n))
+     if(common.length<1||common.length>6||mid.some(p=>!p)||mid.length!==input.length||
+        second.left.length!==mid.length+common.length||out.length!==mid.length||out.some(p=>match(first.left,p.n)))continue
+     const half=Math.ceil(common.length/2),split=126+half*42
+     const y0=split+82+half*42,base=y0+42*(mid.length-1),end=base+42*(common.length-half)+55
+     const left=165+half*34,right=left+260+115+half*34,width=right+425
+     const port=(n,x,y,side)=>net(n,netLabel(n,x+side*65,y,side,130))
+     const rail=(i)=>i<half?y0-42*(half-i):base+42*(i-half+1)
+     let leads='',bodies='',names=''
+     for(const [a,x,ins] of [[first,left,input],[second,right,mid]]){
+       const body='x="'+x+'" y="'+split+'" width="260" height="'+(end-split)+'"'
+       overview.push('<rect '+body+' fill="#759bae"/>')
+       for(const p of a.child.flat)positions.set(p.id,{x:x+130,y:(split+end)/2})
+       const pin=(p,yy,side=-1)=>text(x+(side<0?15:245),yy+5,netCaption(p.formal,10),16,side<0?'start':'end')
+       bodies+='<g class="instance" data-enter="'+esc(a.child.path)+'"><title>Double-click to open '+esc(a.child.path)+'</title>'+
+         '<rect '+body+' rx="10"/>'+text(x+130,split-18,netCaption(a.child.id,18),19)+
+         text(x+130,split+34,netCaption(a.child.def.name,18),19)+text(x+130,end-16,a.child.flat.length+' devices',14)+
+         ins.map((p,i)=>pin(p,y0+i*42)+pin(a.right[i],y0+i*42,1)).join('')+
+         common.map((p,i)=>pin(match(a.left,p.n),rail(i))).join('')+'</g>'
+     }
+     for(let i=0;i<mid.length;i++){
+       const y=y0+42*i
+       leads+=wire(input[i].n,'M132 '+y+'H'+left)+wire(mid[i].n,'M'+(left+260)+' '+y+'H'+right)+wire(out[i].n,'M'+(right+260)+' '+y+'H'+(width-132))
+       names+=port(input[i].n,132,y,-1)+net(mid[i].n,netLabel(mid[i].n,(left+260+right)/2,y-17,0,114))+port(out[i].n,width-132,y,1)
+     }
+     for(const [i,{n}] of common.entries()){
+       const depth=i<half?i:common.length-1-i
+       const y=i<half?split-62-depth*42:end+42+depth*42
+       const dx=30+depth*34,l=left-dx,r=right-dx
+       leads+=wire(n,'M132 '+y+'H'+r+'V'+rail(i)+'H'+right+'M'+l+' '+y+'V'+rail(i)+'H'+left)
+       names+=port(n,132,y,-1)+net(n,'<circle cx="'+l+'" cy="'+y+'" r="4.5" style="fill:currentColor;stroke:none"/>')
+     }
+     return result(leads+bodies+names,width,end+70+half*42)
+   }
+ }
+ const shared=sharedBranches(sorted,{wire,label,text,net})
+ if(shared)return shared
  // Two dual-output stages in series with complementary clock distribution.
  // Match edges from positional bindings, preserving each formal port name.
  if(sorted.length===3&&sorted.every(a=>!a.bidirectional)){
@@ -4563,6 +4993,11 @@ function insideDrawing(node,open){
  function compose(parent,boundary){
    const top=parent===node
    const children=instancePorts(parent)
+   if(!top&&!parent.own.length&&!children.some(a=>open.has(a.child))){
+     const wire=(n,d)=>net(n,'<path style="stroke:var(--frame-paper,white);stroke-width:10" d="'+d+'"/><path d="'+d+'"/><path style="stroke:transparent;stroke-width:14" d="'+d+'"/>')
+     const shared=sharedBranches(children,{wire,text,net},boundary)
+     if(shared)return shared
+   }
    const boxes=children.map(a=>({...block(a),child:a.child}))
    if(parent.own.length){
      // Expose only the primitive cards written here, keeping wires shared
@@ -4632,6 +5067,15 @@ function insideDrawing(node,open){
          return source?source.y-p.y:null
        }).find(t=>t!==null&&t>=(top?24:50)&&(b===col[0]||t>=y))
        if(align!==undefined)y=align
+       if(b.child&&!b.symbol&&!open.has(b.child)&&left.length>2){
+         for(const p of left){
+           const source=channels[i].get(p.n)?.pins.find(q=>q.side===1)
+           const t=source?.y-y
+           if(t>=59&&t<=b.h-12&&Math.abs(t-p.y)<=14&&left.every(q=>q===p||Math.abs(q.y-t)>=27)){
+             p.y=t;b.html=frame(b.child,{...b,html:''},false).html
+           }
+         }
+       }
        // Stagger different signals meeting the same channel. Collinear
        // wires in opposite directions could otherwise look connected.
        const clash=p=>p.side<0&&[...channels[i]].some(([n,g])=>n!==p.n&&g.pins.some(t=>Math.abs(t.y-y-p.y)<13))
@@ -4737,26 +5181,78 @@ function insideDrawing(node,open){
    }
    return {w,h:h+24,positions,mini,html:wires.html()+html+titles,pins:boundary,blocks:true,inside:true}
  }
+ // Draw the actual formal boundaries of a mixed top definition even
+ // when a signal only reaches primitive devices in that definition.
+ const external=new Map()
+ if(!node.binding.size&&!node.own.length&&node.children.length===2){
+   const pair=instancePorts(node)
+   if(pair.every(a=>!a.bidirectional&&a.left.length>2&&a.right.length===2)){
+     for(const {n} of pair[0].left)if(pair[1].left.some(p=>p.n===n)&&!pair.some(a=>a.right.some(p=>p.n===n)))external.set(n,n)
+   }
+ }
+ if(!node.own.length&&node.binding.size&&node.children.length>=3){
+   const stages=instancePorts(node)
+   if(stages.every(a=>!a.bidirectional&&a.left.length===2&&a.right.length===1)){
+     for(const [formal,n] of node.binding)if(stages.every(a=>a.left.some(p=>p.n===n)&&a.right[0].n!==n))external.set(formal,n)
+   }
+ }
+ const mixed=node.own.length&&node.binding.size&&node.children.length
+ if(mixed||external.size){
+   const directions=portDirections(node),pins=[]
+   for(const [formal,n] of mixed?node.binding:external){
+     if(railSide(n)||!nets.has(n)||pins.some(p=>p.n===n))continue
+     const dir=directions.get(formal)
+     const output=mixed&&(dir?/^O/.test(dir):/^(V?OUT|DOUT|Q|SUM|COUT)/.test(formal))
+     pins.push({formal,n,side:output?1:-1})
+   }
+   const result=compose(node,pins)
+   if(pins.every(p=>Number.isFinite(p.y))){
+     let caps=''
+     for(const p of pins){
+       const edge=p.side===1?result.w:0
+       caps+=net(p.n,netLabel(p.n,edge+p.side*56,p.y,p.side,112))
+     }
+     for(const p of result.positions.values())p.x+=130
+     return {...result,w:result.w+260,html:move(130,0,result.html+caps),mini:move(130,0,result.mini),gates,fallback}
+   }
+ }
  return {...compose(node,[]),gates,fallback}
 }
 
+function portDirections(child){
+ const directions=new Map
+ const declaration=hierarchy.src.split('\n').slice(child.def.line,child.def.end-1)
+ for(const row of declaration)if(/^\s*\*\s*\.PININFO\s+/i.test(row)){
+   for(const [,pin,dir] of row.toUpperCase().replace(/^\s*\*\s*\.PININFO\s+/,'').matchAll(/([^\s:]+)(?:\s*:\s*|\s+)(INPUT|OUTPUT|INOUT|I|O|B)\b/g))directions.set(pin,dir)
+ }
+ return directions
+}
 function instancePorts(node){
  const children=node.children,rails=/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/
  return children.map((child,i)=>{
+   // One recognized neighbor must not disable formal-name hints in all other children.
    const outputs=new Set()
    if(logicMode){
      const ids=new Set(child.flat.map(c=>c.id))
      for(const g of logicMode.found)if(ids.has(g.id))outputs.add(g.output)
    }
-   const left=[],right=[],directions=new Map
-   const declaration=hierarchy.src.split('\n').slice(child.def.line,child.def.end-1)
-   for(const row of declaration)if(/^\s*\*\s*\.PININFO\s+/i.test(row)){
-     for(const [,pin,dir] of row.toUpperCase().replace(/^\s*\*\s*\.PININFO\s+/,'').matchAll(/([^\s:]+)(?:\s*:\s*|\s+)(INPUT|OUTPUT|INOUT|I|O|B)\b/g))directions.set(pin,dir)
+   // An unambiguous complementary output pair can also drive a
+   // nonstandard output name in extracted CMOS subcircuits.
+   const driven=new Map()
+   for(const rec of child.own){
+     const type=rec.card.primitive.mos
+     if(!type)continue
+     for(const i of [0,2])if(railSide(rec.n[2-i])===(type==='P'?-1:1)){
+       const n=rec.n[i]
+       if(!driven.has(n))driven.set(n,new Set())
+       driven.get(n).add(type)
+     }
    }
+   const left=[],right=[],directions=portDirections(child)
    for(const [formal,n] of child.binding){
-     if(rails.test(n))continue
+     if(rails.test(n)&&rails.test(formal))continue
      const port={formal,n}
-     if(directions.has(formal)?/^O/.test(directions.get(formal)):outputs.has(n)||!logicMode&&/^(OUT|Y|Q|Z|SUM|CARRY|COUT)/.test(formal))right.push(port)
+     if(directions.has(formal)?/^O/.test(directions.get(formal)):outputs.has(n)||driven.get(n)?.size===2||!outputs.size&&/^(V?OUT|DOUT|VO[NP]$|Y|Q|Z|SUM|CARRY|COUT)/.test(formal))right.push(port)
      else if(/^(CK|CLK|CLOCK)\d*$/.test(formal))left.unshift(port)
      else left.push(port)
    }
@@ -4784,14 +5280,21 @@ function drawInstances(node){
      if(!terminals.has(n))terminals.set(n,[])
      terminals.get(n).push({x:px,y,side,a})
    })
-   rects+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect x="'+(x-99)+'" y="'+(cy0-half)+'" width="198" height="'+(2*half)+'" rx="13"/>'+text(x,cy0-half+30,child.def.name,19)+text(x,cy0-half-17,child.id,18)+pins+text(x,cy0+half-15,child.flat.length+' devices',13)+'</g>'
+   rects+='<g class="instance" data-enter="'+esc(child.path)+'"><title>Double-click to open '+esc(child.path)+'</title><rect x="'+(x-99)+'" y="'+(cy0-half)+'" width="198" height="'+(2*half)+'" rx="13"/>'+text(x,cy0-half+30,child.def.name,19).replace('<text ',child.def.name.length>14?'<text textLength="174" lengthAdjust="spacingAndGlyphs" ':'<text ')+text(x,cy0-half-17,netCaption(child.id,16),18)+pins+text(x,cy0+half-15,child.flat.length+' devices',13)+'</g>'
  }
+ const lanes=new Map()
  for(const [n,taps] of terminals){
    const a=taps.find(t=>t.side===1),dest=taps.filter(t=>t.side===-1)
    if(a&&dest.length===1&&taps.length===2&&dest[0].a.i>a.a.i){
      const b=dest[0],x1=a.x+25,x2=b.x-25
      if(b.a.i===a.a.i+1){
-       const mx=(a.x+b.x)/2
+       const key=a.a.i
+       if(!lanes.has(key))lanes.set(key,[])
+       const lanesHere=lanes.get(key),lo=Math.min(a.y,b.y),hi=Math.max(a.y,b.y)
+       const track=lanesHere.findIndex(group=>group.every(([l,r])=>lo>r+12||hi<l-12))
+       const idx=track===-1?lanesHere.length:track
+       ;(lanesHere[idx]??=[]).push([lo,hi])
+       const mx=(a.x+b.x)/2+Math.min(65,Math.ceil(idx/2)*16)*(idx%2?1:-1)
        links+=wire(n,'M'+a.x+' '+a.y+'H'+mx+'V'+b.y+'H'+b.x)
        labels+=label(n,mx-44,a.y-14)
      }else{
@@ -4866,7 +5369,7 @@ function parseSpice(source,pinHints=null) {
     if (key === '.END') { ended=true; continue }
     if (key === '.TITLE') { title = fields.join(' '); continue }
     if (t === '.') { warn(i,id+' ignored. No simulation or external files.'); continue }
-    const sky=t==='X'&&/^sky130_fd_pr__(?:[np]fet_01v8|special_nfet_latch|special_pfet_pass)$/i.test(fields[4]||'')
+    const sky=t==='X'&&/^sky130_fd_pr__(?:[np]fet_01v8(?:_hvt|_lvt)?|special_nfet_latch|special_pfet_pass)$/i.test(fields[4]||'')
     let count = sky?4:pins[t]
     const required = t==='F'||t==='H' ? 2 : 1
     const prose = /^(?:RC|RL|RLC|Circuit|Example|Filter|Demo|Simple|Simulation|Voltage|Current|Resistor|Low|High|Common|SPICE)$/i.test(id) &&
@@ -6123,7 +6626,7 @@ function largeIndex(){
  function primitive(f,i){
    const id=f[0].toUpperCase(),t=id[0]
    let n=width[t]
-   if(t==='X'&&/^sky130_fd_pr__(?:[np]fet_01v8|special_nfet_latch|special_pfet_pass)$/i.test(f[5]))n=4
+   if(t==='X'&&/^sky130_fd_pr__(?:[np]fet_01v8(?:_hvt|_lvt)?|special_nfet_latch|special_pfet_pass)$/i.test(f[5]))n=4
    if(t==='Q'&&f.length>=6&&!kinds.has(f[4].toUpperCase())&&(kinds.has(f[5].toUpperCase())||!/^(?:OFF$|[+\-.\d{']|\w+\s*=|AREA$|TEMP$|DTEMP$|IC$)/i.test(f[5])))n=4
    if(!n||f.length<n+2||'FH'.includes(t)&&f.length<5||'MQJD'.includes(t)&&!safeName(f[n+1]))fail(i,'Unsupported or incomplete device '+id)
    return n
@@ -6177,7 +6680,7 @@ function largeIndex(){
    function compile(i){
      const f=terms(i),id=f[0].toUpperCase()
      if(!safeName(id)||defs.size&&/[@/]/.test(id))fail(i,'Invalid or reserved device name '+id)
-     if(id[0]==='X'&&(defs.has(f[5]?.toUpperCase())||defs.has(f.at(-1).toUpperCase())||!/^sky130_fd_pr__(?:[np]fet_01v8|special_nfet_latch|special_pfet_pass)$/i.test(f[5]))){
+     if(id[0]==='X'&&(defs.has(f[5]?.toUpperCase())||defs.has(f.at(-1).toUpperCase())||!/^sky130_fd_pr__(?:[np]fet_01v8(?:_hvt|_lvt)?|special_nfet_latch|special_pfet_pass)$/i.test(f[5]))){
        const raw=more.get(i)||card(i),params=/=|params\s*:/i.test(raw)?math.head(raw,i,'override'):null,base=params?.base||f,fields=params?.fields,def=defs.get(base.at(-1).toUpperCase())
        if(!def)fail(i,'Unknown or parameterized subcircuit on '+id)
        if(fields)math.validate(def,fields)
@@ -6687,7 +7190,8 @@ function load(s,name='',mode='reference',bundle=null,keepColors=false){
  const data=parseSpice(s,bundle?.pinHints)
  if(!insideScope&&data.diagnostics.some(x=>x.message.includes("Limit of 15,000 parts reached")))return indexFallback(s,name,bundle)
  try{applyValues(data,s,bundle?.pinHints)}catch(e){return edit(s,e.message+' Previous circuit retained.')}
- let messages=data.diagnostics.map(d=>'Line '+(d.i+1)+' — '+d.message).join('\n')
+ if(insideScope)for(const message of hierarchy.notices||[])data.diagnostics.push({i:-1,message})
+ let messages=data.diagnostics.map(d=>d.i<0?d.message:'Line '+(d.i+1)+' — '+d.message).join('\n')
  if(!data.parts.length)return edit(s,'No supported components found. Previous diagram retained.\n'+messages)
  const simple=data.parts.length===3&&['V','R','C'].every(t=>data.parts.some(p=>p.t===t))&&data.parts.every(p=>p.n.join('/')===({V:'IN/0',R:'IN/OUT',C:'OUT/0'})[p.t]&&/^[a-z0-9_]{1,8}$/i.test(p.id)&&p.v.length<=12)
  let result,ref
@@ -7982,22 +8486,25 @@ function placedBounds(){
  return b||{x:0,y:0,w:layout.w,h:layout.h}
 }
 function placeSegments(d){
- // The wire emitters use only M, H, V and L. Ignore zero-length elbows.
- const tokens=d.match(/[a-z]|-?(?:\d*\.)?\d+/gi)||[],list=[]
- let x=0,y=0
+ // SVG permits additional coordinate pairs after M (implicit L), and
+ // repeating L/H/V operands. Reject unsupported shapes before any edits.
+ const tokens=d?.match(/[a-z]|-?(?:\d*\.)?\d+/gi)||[],list=[]
+ let x=0,y=0,cmd=''
  for(let i=0;i<tokens.length;){
-   const cmd=tokens[i++],op=cmd.toUpperCase(),abs=op===cmd
-   if(!'MHVL'.includes(op))throw Error('Unsupported wire shape')
+   if(/^[a-z]$/i.test(tokens[i]))cmd=tokens[i++]
+   const op=cmd.toUpperCase(),abs=op===cmd
+   if(!cmd||!'MHVL'.includes(op))return null
    const u=op==='V'?x:(abs?0:x)+Number(tokens[i++])
    const v=op==='H'?y:(abs?0:y)+Number(tokens[i++])
-   if(!isFinite(u+v))throw Error('Unsupported wire coordinate')
-   if(op!=='M'&&(x!==u||y!==v))list.push([x,y,u,v])
+   if(!Number.isFinite(u+v))return null
+   if(op==='M')cmd=abs?'L':'l'
+   else if(x!==u||y!==v)list.push([x,y,u,v])
    x=u;y=v
  }
  return list
 }
 function moveScene(id){
- const cell=layout.positions.get(id),gate=layout.logic&&layout.cells.find(c=>c.p.id===id)
+ const cell=layout.positions.get(id),gate=layout.logic&&layout.cells.find(c=>c.p?.id===id)
  const blocks=[],nets=[],captions=[],pins=[],targets=[],fixed=[],carry=[],points=new Set()
  const original=layout.bounds
  const whole=layout.full,instance=layout.blocks
@@ -8026,7 +8533,7 @@ function moveScene(id){
      if(w.port){
        const {x,y}=w.port
        fixed.push([x,y,w.n])
-       blocks.push(box(x+(w.role==='in'?-90:0),y-13,x+(w.role==='in'?0:90),y+13))
+       blocks.push(box(x+(w.role!=='out'?-90:0),y-13,x+(w.role!=='out'?0:90),y+13))
      }
      const wire={name:w.n,symbol:w.symbol,lines:w.lines,dots:w.dots,paint:lines=>w.lines=lines}
      if(w.pins.some(p=>p.c===cell)){
@@ -8059,7 +8566,7 @@ function moveScene(id){
        }else{
          center=[cell.x,cell.y];points.add(cell);if(gate)points.add(gate)
          if(rc&&!layout.logic)body=[cell.x-31,cell.y-31,cell.x+31,cell.y+31]
-         else if(el.matches('.gate'))body=[cell.x+gateStart(gate.p)+2,b[1],cell.x+gateEnd(gate.p)-2,b[3]]
+         else if(gate&&el.matches('.gate'))body=[cell.x+gateStart(gate.p)+2,b[1],cell.x+gateEnd(gate.p)-2,b[3]]
          else return
        }
      }else blocks.push(b)
@@ -8076,6 +8583,7 @@ function moveScene(id){
        const d=paths[0].getAttribute('d')
        if(paths.some(p=>p.getAttribute('d')!==d))return
        const lines=placeSegments(d)
+       if(!lines)return
        wire.lines.push(...lines);wire.sets.push({paths,d,lines})
      }
      for(const dot of el.querySelectorAll(':scope > circle'))wire.dots.push([+dot.getAttribute('cx'),+dot.getAttribute('cy')])
