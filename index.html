@@ -63,8 +63,13 @@
 #treeHead button{padding:5px 11px;border-radius:4px 4px 0 0;border:1px solid transparent;border-bottom:0;color:#455d70}
 #treeHead button[aria-pressed=true]{background:#f5f7fa;border-color:#bdcbd6;box-shadow:0 1px #f5f7fa;font-weight:600;color:#142d43}
 #treeHead #treeToggle{margin-left:auto;padding:3px 8px;font-size:17px}
-#treeScroll,#treeSearch{overflow:auto;flex:1;padding:8px 0;scrollbar-color:#9fb1bf #f5f7fa}
-#treeScroll summary{display:flex;align-items:center;gap:6px;cursor:pointer;padding:7px 9px;font-weight:600;font-size:12px;border-top:1px solid #ccd6de;margin-top:8px;color:#41576b}
+#treeScroll{display:flex;flex:1;flex-direction:column;min-height:0}
+#branches,#treeSearch,#defList{overflow:auto;scrollbar-color:#9fb1bf #f5f7fa}
+#branches,#treeSearch{flex:1;padding:8px 0}
+#defList{flex:none;--headingH:31px;scroll-padding-top:var(--headingH)}
+#defList[open]{height:clamp(80px,var(--definitionsH,33%),calc(100% - 70px));padding-bottom:6px}
+#definitionsResize:has(+ #defList:is([hidden],:not([open]))){display:none}
+#treeScroll summary{display:flex;height:var(--headingH);align-items:center;gap:6px;cursor:pointer;padding:7px 9px;font-weight:600;font-size:12px;position:sticky;top:0;left:0;background:#e9eff4;color:#41576b}
 #treeScroll summary:before{content:'▸'}
 #treeScroll details[open] summary:before{content:'▾'}
 #navigator small,#navigator em{font-size:12px;font-weight:400;color:#586b7b;font-style:normal;white-space:nowrap}
@@ -148,7 +153,8 @@ aside:has(#sourceModes:not([hidden])) #scopeLabel{display:none}
 #cone{width:94vw;height:90vh;padding:0;overflow:hidden}
 #cone[open]{display:flex;flex-direction:column}
 .coneTools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;border-bottom:1px solid #c9dbe4}
-#coneTitle{overflow-wrap:anywhere}
+#coneTitle{overflow-wrap:anywhere;max-width:50vw;max-height:3.2em;overflow:auto}
+#inspect [data-remove-net]{background:#e1f5f2;border-color:#b1dcd6;color:#00675f}
 #coneGrid{position:relative;flex:1;min-height:0;overflow:hidden;background:white}
 #coneCanvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 #wireEnds{position:absolute;inset:0;pointer-events:none}
@@ -470,7 +476,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 <div id="sourceModes" hidden><button id="allSource" aria-controls="deckText" title="Original lines, including unused subcircuits">All source</button><button id="expandedSource" aria-controls="code" title="Trace resolved devices and nets in this scope">Expanded</button></div>
 <div id="deckText" hidden tabindex="0" aria-label="Complete SPICE source"></div>
 <div id="code"></div></aside>
-<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to highlight.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
+<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to select together.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
 <div id="paraBar" hidden></div><div id="stages" hidden></div><div id="hierarchy" hidden><button id="overviewBtn">All blocks</button><select aria-label="Block" id="blocks"></select><small id="route"></small><span id="paging"><button id="backPage">‹</button><small id="range"></small><button id="forwardPage">›</button></span></div><div id="summary" hidden></div><div id="logicBar" hidden></div><div id="traceBar" aria-live="polite" hidden></div><div id="markTray" hidden><div id="markList"></div><button id="markTogether">Fit marks</button><button id="markRows" aria-pressed="false">Marked lines</button><button id="marksClear">Clear colors</button></div><div id="desk"><div id="stage"><div id="overview" hidden></div><canvas id="plane" hidden></canvas><svg id="drawing" aria-label="Circuit schematic"></svg><svg id="map" aria-label="Click to navigate circuit overview"></svg></div>
 <div id="lens" hidden role="region" aria-label="Linked detail schematic">
 <div id="lensBar"><b>Detail</b><small id="lensSize"></small><button class="push" id="lensUndo" title="Undo last addition and restore zoom">Undo</button><button id="lensFit">Fit</button><button id="lensClear">Clear</button><button id="lensClose" aria-label="Close detail" title="Close detail · keep this selection">×</button></div>
@@ -498,7 +504,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 
 
 <dialog id="testbench"><h2>Transient branch</h2><strong id="benchSummary"></strong><p>Includes connected loads and drivers up to grounded ideal voltage sources. Branches beyond those sources are excluded. Check the deck before running it externally. The viewer does not simulate or verify convergence.</p><pre id="benchText"></pre><div class="actions"><button id="benchClose">Close</button><button id="benchSave" class="primary">Save transient .cir</button></div></dialog><dialog id="cone" aria-label="Connected fragment">
-<div class="coneTools"><button id="coneBack">← Back</button><b id="coneTitle"></b><button id="clearConeColors" class="push" title="Clear all highlight colors in this design">Clear colors</button><button id="minusCone">−</button><button id="fitCone">Fit</button><button id="plusCone">+</button><button id="prepareBench" class="primary">Transient export</button><button id="saveCone">Save .cir</button><button id="exitCone">Close</button></div>
+<div class="coneTools"><button id="coneBack">← Back</button><b id="coneTitle"></b><button id="isolateAgain" hidden>Isolate selected</button><button id="clearConeColors" class="push" title="Clear all highlight colors in this design">Clear colors</button><button id="minusCone">−</button><button id="fitCone">Fit</button><button id="plusCone">+</button><button id="prepareBench" class="primary">Transient export</button><button id="saveCone">Save .cir</button><button id="exitCone">Close</button></div>
 <div id="coneHint"></div>
 <div id="coneGrid"><canvas id="coneCanvas" aria-label="Isolated schematic"></canvas><div id="wireEnds"></div></div>
 <div id="card"></div>
@@ -1332,7 +1338,7 @@ function orderTracks(band){
  }
  return order.map(i=>band[i])
 }
-function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null){
+function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=false){
  const chain=tree?.children.length>1&&!tree.own.length&&tree.children.every(c=>c.flat.length===tree.children[0].flat.length&&c.flat.length>=8&&c.flat.length<=96&&c.def===tree.children[0].def)&&tree.children.length<=16
  const stride=chain?Math.max(2,Math.round(Math.sqrt(ps.length*1.5)/tree.children.length)):0
  const N=ps.length
@@ -1438,7 +1444,7 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null){
  if(N<=120){
    const dcPorts=new Set(ps.filter(p=>p.t==='V'&&railSide(p.id)&&p.n[1]==='0'&&/^DC\s+[-+.\d]/i.test(p.v)).map(p=>p.n[0]))
    for(const w of wires.values())if(w.n.length<=8&&(railSide(w.n)||dcPorts.has(w.n)))w.flags=[]
-   const ladder=![...wires.values()].some(w=>w.more)&&passiveChain(cells,wires,positions)
+   const ladder=!filterPins&&![...wires.values()].some(w=>w.more)&&passiveChain(cells,wires,positions)
    if(ladder)return ladder
  }
  // Match complementary controls within each diffusion-connected component.
@@ -1871,7 +1877,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
  g.resetTransform();g.clearRect(0,0,plane.width,plane.height)
  const l=cx-W/(2*z),t=cy-H/(2*z),right=l+W/z,bottom=t+H/z
  g.setTransform(r*z,0,0,r*z,-l*r*z,-t*r*z);g.lineJoin='round';g.lineCap='round'
- const active=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),signal=new Set(compact?(selected?.kind==='bus'?[selected.key]:group.length?reduction.lookup.get(group[0].id).n:[]):selected?.kind==='net'?[selected.key]:selected?.kind==='part'?group[0].n:[])
+ const active=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),signal=new Set(compact?(selected?.kind==='bus'?selectionKeys(selected):group.length?reduction.lookup.get(group[0].id).n:[]):selected?.kind==='net'?selectionKeys(selected):selected?.kind==='part'?group[0].n:[])
  const ink='#1d354d',hot='#00766e',accent='#c0520d'
  const reading=layout.denseMOS&&z<.85&&z>=.3
  const fontAtFit=size=>reading?Math.min(31,Math.max(size,16/z)):size
@@ -1895,7 +1901,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
  lines(true,false)
  if(z>.35)lines(false,false,true)
  lines(false,false)
- if(signal.size){lines(true,true);lines(false,true)}
+ if(signal.size){lines(true,true);if(signal.size>1&&z>.35)lines(false,true,true);lines(false,true)}
  if(wireColors.size){
    for(const w of layout.routes){
      const color=markedWire(w.n);if(!color)continue
@@ -1998,7 +2004,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
      if(!types[p.t])label(p.t,0,5,12,'center')
      if(!c.clean&&(reading||z>=.72||compact&&z>.44||layout.cells.length<=36&&z>=.52)){
        for(const pin of c.pins){
-         if(pin.wire.flags)continue
+         if(pin.wire.flags||pin.wire.omitted)continue
          const n=pin.wire.n
          g.fillStyle=markedWire(n)||(signal.has(n)?hot:'#415f78')
          const short=n.length>12?n.slice(0,5)+'…'+n.slice(-6):n
@@ -3503,12 +3509,12 @@ function treeRows(focusNode){
    if(open.has(n))n.children.forEach((c,i)=>add(c,[...lines.slice(0,-1),...n.parent?[!last]:[],true],i===n.children.length-1))
  }
  add(navTree.root,[],true);list.innerHTML=rows.join('')
- const active=list.querySelector('[tabindex="0"]'),box=$('#treeScroll')
+ const active=list.querySelector('[tabindex="0"]')
  if(!active)return
  if(focusNode)active.focus({preventScroll:true})
- const r=active.getBoundingClientRect(),v=box.getBoundingClientRect()
- if(r.y<v.y)box.scrollTop+=r.y-v.y
- else if(r.bottom>v.bottom)box.scrollTop+=r.bottom-v.bottom
+ const r=active.getBoundingClientRect(),v=list.getBoundingClientRect()
+ if(r.y<v.y)list.scrollTop+=r.y-v.y
+ else if(r.bottom>v.bottom)list.scrollTop+=r.bottom-v.bottom
 }
 function dockPage(page,folded=false){
  const nav=$('#navigator'),source=page==='source',search=page==='search'
@@ -3637,7 +3643,7 @@ function enterScope(node,mode,restore){
  else if(view==='logic'&&logicMode||view==='basic'&&logicMode?.basic||view==='simple'&&analogMode||view==='passive'&&passiveMode)chooseView(view)
  if(code.hidden)locateDefinition(node.def.line)
  if(restore){
-   if(restore.sel){only=restore.only;select(restore.sel.kind,restore.sel.key,false);idx=restore.idx;inspect()}
+   if(restore.sel){only=restore.only;select(restore.sel.kind,restore.sel.key,false,restore.sel.keys);idx=restore.idx;inspect()}
    cx=restore.x;cy=restore.y;z=restore.z;draw()
    if(restore.line)locateDefinition(+restore.line)
    showDeck(restore.all)
@@ -5529,7 +5535,7 @@ function presentLarge(lib,view,restore=null){
  $('footer span').textContent='Indexed SPICE · The visible cards cover one neighborhood. Click a source location to see the original file.'
  select(view.kind,view.key,false);fit()
  if(restore){
-   if(restore.selected)select(restore.selected.kind,restore.selected.key,false)
+   if(restore.selected)select(restore.selected.kind,restore.selected.key,false,restore.selected.keys)
    cx=restore.x;cy=restore.y;z=restore.z;draw()
    code.scrollTop=restore.scroll
  }
@@ -5763,7 +5769,23 @@ function goGroup(i){
  draw()
 }
 $('#regions').onchange=e=>goGroup(+e.target.value)
-function select(kind,key,follow=true){
+// Transient selection uses the actual names in the current scope. Explicit
+// highlights remain independent and may span scopes.
+function selectionKeys(sel){
+ return sel?.keys||(sel?.kind==='net'||sel?.kind==='bus'?[sel.key]:[])
+}
+function toggledKeys(sel,key){
+ const keys=new Set(selectionKeys(sel))
+ if(!keys.delete(key))keys.add(key)
+ return [...keys]
+}
+function physicalKeys(sel){
+ const keys=selectionKeys(sel)
+ if(sel?.kind!=='bus'||!reduction?.pex)return keys
+ const names=new Set(keys)
+ return [...reduction.alias].filter(([,alias])=>names.has(alias)).map(([n])=>n)
+}
+function select(kind,key,follow=true,keys){
  if(compact&&kind==='part'){
     if(reduction.lookup.has(key))kind='bank'
     else switchView(false,false)
@@ -5773,12 +5795,18 @@ function select(kind,key,follow=true){
     if(reduction.netMembers.has(alias)){key=alias;kind='bus'}
     else switchView(false,false)
  }
- selected=kind?{kind,key}:null;idx=0;waveSelection(kind,key)
+ selected=kind?{kind,key}:null
+ if(keys?.length>1)selected.keys=keys
+ idx=0;waveSelection(kind,key)
  if(navTree&&!hierarchy)treeRows()
  for(const el of document.querySelectorAll('[data-section]'))el.classList.toggle('active',kind==='stage'&&el.dataset.section===key)
  group=kind==='stage'?parts.filter(p=>p.stage===key):kind==='net'?nets.get(key):kind==='part'?[byId.get(key)]:[]
  if(kind==='bank'){group=reduction.lookup.get(key).members;idx=group.findIndex(p=>p.id===key)}
  if(kind==='bus')group=reduction.netMembers.get(key)
+ if(selected?.keys){
+   const members=kind==='bus'?reduction.netMembers:nets
+   group=[...new Set(keys.flatMap(n=>members.get(n)))]
+ }
  if(kind==='instance')group=hierarchy.nodes.get(key).flat.map(r=>byId.get(r.id))
  if(kind==='block')group=atlas[+key].list
  if(compact||layout.full)schedulePaint()
@@ -5793,7 +5821,7 @@ function select(kind,key,follow=true){
    const path=el.dataset.enter
    el.classList.toggle('chosen',group.some(p=>p.id.split('@')[1]?.startsWith(path+'/')||p.id.split('@')[1]===path))
  }
- const ids=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),ns=new Set(kind==='stage'?[]:kind==='net'||kind==='bus'?[key]:group.flatMap(p=>p.n))
+ const ids=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),ns=new Set(kind==='stage'?[]:kind==='net'||kind==='bus'?selectionKeys(selected):group.flatMap(p=>p.n))
  for(let el of svg.querySelectorAll('[data-part]')){
   el.classList.toggle('lit',ids.has(el.dataset.part))
   el.classList.toggle('focused',kind==='part'&&key===el.dataset.part)
@@ -5814,7 +5842,12 @@ function select(kind,key,follow=true){
  code.classList.toggle('filtered',only)
  for(const row of linkedRows){
    row.classList.add('linked')
-   for(const el of row.querySelectorAll('button'))if(el.dataset[kind]===key||kind==='bank'&&el.dataset.part||kind==='bus'&&el.dataset.net&&reduction.alias.get(el.dataset.net)===key){el.classList.add('active');sourceButtons.push(el)}
+   for(const el of row.querySelectorAll('button')){
+     const n=el.dataset.net
+     const active=kind==='net'||kind==='bus'?n!==undefined&&ns.has(kind==='bus'?reduction.alias.get(n):n):
+       el.dataset[kind]===key||kind==='bank'&&el.dataset.part
+     if(active){el.classList.add('active');sourceButtons.push(el)}
+   }
  }
  $('#only').classList.toggle('active',only)
  lensSync(kind,key)
@@ -5844,18 +5877,21 @@ function renderCone(){
  const sw=paper.clientWidth,sh=paper.clientHeight
  g.save()
  for(const [w,b] of ends){
-   const {x,y,dir,rail}=w.end
+   const {x,y,dir,rail,stub}=w.end
    const sx=sw/2+(x-cx)*z,sy=sh/2+(y-cy)*z
    b.hidden=sx<0||sy<0||sx>sw||sy>sh
    if(b.hidden)continue
    b.style.left=sx+'px';b.style.top=sy+'px'
+   if(stub){
+     g.strokeStyle='#8ea1ae';g.lineWidth=1.7;g.beginPath();g.moveTo(stub.px,stub.py);g.lineTo(x,y);g.stroke()
+   }
    const radius=Math.max(5,Math.min(8,7/z))
    b.style.width=b.style.height=Math.max(14,Math.min(72,2*radius*z+10))+'px'
-   g.strokeStyle=markPalette[wireColors.get(w.n)]?.[1]||'#146bb3';g.lineWidth=2.2;g.fillStyle='white'
+   g.strokeStyle=stub?'#607e95':markPalette[wireColors.get(w.n)]?.[1]||'#146bb3';g.lineWidth=stub?1.6:2.2;g.fillStyle='white'
    g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.fill();g.stroke()
    g.beginPath();g.moveTo(x-radius*.48,y);g.lineTo(x+radius*.48,y)
    g.moveTo(x,y-radius*.48);g.lineTo(x,y+radius*.48);g.stroke()
-   if(!rail){
+   if(!rail&&!stub){
      const name=w.n.length>12?w.n.slice(0,5)+'…'+w.n.slice(-6):w.n
      g.font='600 14px Consolas,monospace';g.fillStyle='#16598e'
      g.textAlign=dir<0?'right':'left';g.fillText(name+' +'+w.more,x+dir*(radius+6),y+5,101)
@@ -5871,6 +5907,12 @@ function fitCone(){
 }
 function coneCard(){
  const f=fragment,k=f.selected?.key
+ const keys=f.selected?.keys
+ $('#isolateAgain').hidden=!keys||!!f.visible&&keys.length===f.visible.length&&keys.every(n=>f.visible.includes(n))
+ if(keys){
+   $('#card').textContent=keys.length+' selected nets · '+keys.join(', ')+' · '+f.group.length+' visible devices'
+   return
+ }
  $('#card').textContent=f.selected?.kind==='part'?f.group[0].lines.map(i=>coneSource[i]).join('\n'):k?'Net '+k+' · '+f.group.length+' visible devices · '+nets.get(k).length+' total in scope. Select a symbol for its source card.':'Select a device or wire. Drag to pan and scroll to zoom.'
  if(!parasitic&&f.selected?.kind==='part'){
    const b=document.createElement('button');b.id='coneOrigin';b.textContent='Original source';b.onclick=()=>openSource(f.group[0],'cone');$('#card').prepend(b)
@@ -5878,41 +5920,83 @@ function coneCard(){
 }
 function coneList(){
  const f=fragment,L=f.layout
- $('#coneTitle').textContent=(f.component?'':'Net ')+f.seed+' · '+L.cells.length+' devices · '+L.routes.length+' nets'
+ $('#coneTitle').textContent=f.visible?f.visible.length+' nets · '+f.visible.join(', ')+' · '+L.cells.length+' devices':(f.component?'':'Net ')+f.seed+' · '+L.cells.length+' devices · '+L.routes.length+' nets'
  const layer=$('#wireEnds')
  layer.replaceChildren();f.ends=new Map()
- for(const w of L.routes)if(w.end){
+ for(const w of L.boundaries||L.routes)if(w.end){
    const b=document.createElement('button')
    b.dataset.edge=w.n
    b.title='Double-click to expand '+w.n+' · '+w.more+' more device'+(w.more===1?'':'s')+(w.end.bodyOnly?' · implicit bulk ties':'')
-   b.setAttribute('aria-label','Expand '+w.n+' by '+w.more+' devices')
+   if(w.end.stub)b.title='Double-click to show '+w.n+(w.more?' · '+w.more+' more devices':'')
+   b.setAttribute('aria-label',w.end.stub?'Show '+w.n:'Expand '+w.n+' by '+w.more+' devices')
    b.onclick=e=>{
+     if(e.altKey)return toggleNetColor(w.n)
      if(e.shiftKey)return shiftInPane(f,w.n)
      if(e.detail===0)return growCone(w.n)
      f.selected={kind:'net',key:w.n};f.group=f.list.filter(p=>p.n.includes(w.n))
      coneCard();renderCone()
    }
-   b.ondblclick=e=>{if(!e.shiftKey)growCone(w.n)}
+   b.ondblclick=e=>{if(!e.shiftKey&&!e.altKey)growCone(w.n)}
    layer.append(b);f.ends.set(w,b)
  }
- $('#coneHint').textContent=(f.ends.size?'Double-click an open wire end ⊕ to expand. Click once to inspect.':'All connected devices in this view are shown.')+' Shift-click nets to highlight them together.'+(large?' Local drawing only. Use Follow outside this view to go farther.':'')
- $('#saveCone').title='Save only visible cards and identify open boundary nets.'
+ $('#coneHint').textContent=(f.visible?'Only listed nets are wired. ':'')+(f.ends.size?'Double-click an open wire end ⊕ to expand. Click once to inspect.':'All connected devices in this view are shown.')+' Shift-click to select multiple nets. Alt-click to color.'+(large?' Local drawing only. Use Follow outside this view to go farther.':'')
+ $('#saveCone').title='Save complete cards of visible devices, including connections hidden in this view.'
  $('#prepareBench').title='Include connected loads, drivers, models and analysis settings when supported.'
  coneCard()
 }
+// Keep original device cards and ordered pins, but draw only the requested
+// routes. Any other terminal is its own local expansion handle, even if
+// another visible device also has that net. Never join those pins here.
+function filteredLayout(list,keys){
+ const layout=wholeCircuit(list,[],null,null,nets,true)
+ const visible=new Set(keys)
+ layout.boundaries=[]
+ layout.routes=layout.routes.filter(w=>{
+   if(visible.has(w.n))return true
+   w.omitted=true
+   layout.wires.delete(w.n)
+   for(const pin of w.pins){
+     if(pin.implicit&&!showBody)continue
+     const {px,py,side,down}=pin
+     const end={stub:pin,x:px+side*16,y:py+(side?0:down?16:-16)}
+     layout.boundaries.push({n:w.n,more:w.more,end})
+   }
+   w.lines=[];w.dots=[];w.flags=undefined;w.port=w.end=null
+   return false
+ })
+ return layout
+}
+function isolateGroup(keys){
+ if(fragment)trailCone.push(fragment)
+ const list=[...new Set(keys.flatMap(n=>nets.get(n)))]
+ fragment={layout:filteredLayout(list,keys),svg:paper,plane:paper,group:list,
+   selected:{kind:'net',key:keys.at(-1),keys},compact:false,seed:keys.join(', '),visible:keys,list}
+ coneList();fitCone()
+}
 function growCone(n){
+ if(fragment?.visible){
+   // Restore the routed set on Back, not the stub inspected on the
+   // first click of the double-click gesture.
+   const keys=fragment.visible
+   fragment.selected={kind:'net',key:keys.at(-1),keys}
+   fragment.group=fragment.list
+   return isolateGroup([...keys,n])
+ }
  if(fragment)trailCone.push(fragment)
  const list=[...new Set([...(fragment?.list||[]),...nets.get(n)])]
  const L=wholeCircuit(list,[],null,null,nets)
  fragment={layout:L,svg:paper,plane:paper,group:nets.get(n),selected:{kind:'net',key:n},compact:false,seed:n,list}
  coneList();fitCone()
 }
-function isolate(n){
- if(!nets.has(n))return
+function isolate(input){
+ const keys=Array.isArray(input)?input:[input]
+ if(!keys.length||!keys.every(n=>nets.has(n)))return
  fragment=null;trailCone=[];coneSource=source.split('\n')
  cone.showModal()
- growCone(n)
+ if(keys.length===1)growCone(keys[0])
+ else isolateGroup(keys)
 }
+$('#isolateAgain').onclick=()=>isolateGroup(fragment.selected.keys)
 cone.onclose=()=>{fragment=null;trailCone=[];coneSource=[];coneDrag=null;$('#wireEnds').replaceChildren()}
 cone.onclick=e=>e.stopPropagation()
 $('#exitCone').onclick=()=>cone.close()
@@ -5922,7 +6006,8 @@ $('#coneBack').onclick=()=>{
 }
 $('#saveCone').onclick=()=>{
  const bounds=fragment.layout.routes.filter(w=>new Set(w.pins.map(p=>p.c)).size<nets.get(w.n).length).map(w=>'* Boundary net '+w.n)
- const body=['* Connectivity fragment - '+fragment.seed,...bounds,'* Visible cards only. External connections and models omitted.',...fragment.list.flatMap(p=>p.lines.map(i=>coneSource[i])),'.end',''].join('\n')
+ const omitted=new Set(fragment.layout.boundaries?.map(w=>w.n))
+ const body=['* Connectivity fragment - '+fragment.seed,...bounds,...Array.from(omitted,n=>'* Hidden route in view (original pins retained): '+n),'* Visible cards only. External connections and models omitted.',...fragment.list.flatMap(p=>p.lines.map(i=>coneSource[i])),'.end',''].join('\n')
  const a=document.createElement('a')
  a.href=URL.createObjectURL(new Blob([body],{type:'text/plain'}));a.download='Fragment.cir';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
@@ -6068,7 +6153,7 @@ $('#coneGrid').onwheel=e=>{
  zoomCone(e.deltaY<0?1.18:1/1.18,e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)
 }
 paper.ondblclick=e=>{
- if(e.shiftKey)return
+ if(e.shiftKey||e.altKey)return
  const hit=hitPlane(e,fragment)
  if(hit?.[0]==='net'&&fragment.layout.wires.get(hit[1])?.end)growCone(hit[1])
 }
@@ -6084,6 +6169,7 @@ paper.onpointerup=e=>{
  if(!coneDrag||coneDrag.moved){coneDrag=null;return}
  coneDrag=null
  const hit=hitPlane(e,fragment),f=fragment
+ if(e.altKey&&hit?.[0]==='net')return toggleNetColor(hit[1])
  if(e.shiftKey&&hit?.[0]==='net')return shiftInPane(f,hit[1])
  f.selected=hit?{kind:hit[0],key:hit[1]}:null
  f.group=hit?hit[0]==='net'?f.list.filter(p=>p.n.includes(hit[1])):[byId.get(hit[1])]:[]
@@ -6137,7 +6223,7 @@ function markControl(){
  const pinned=markItems.get(target.token),el=document.createElement('button')
  el.id='keepColor';el.setAttribute('aria-pressed',String(!!pinned))
  el.textContent=pinned?'Unmark':'Highlight'
- el.title='Keep this '+target.type+' colored across views. Shift-click nets to highlight together. Alt-click toggles one highlight.'
+ el.title='Keep this '+target.type+' colored across views. Shift-click nets to select together. Alt-click toggles one highlight.'
  if(pinned)el.style.setProperty('--tint',markPalette[pinned.color][1])
  el.onclick=e=>{e.stopPropagation();toggleMark(target)}
  const inspectBar=$('#inspect')
@@ -6158,22 +6244,36 @@ function addMark(item){
    markItems.set(item.token,item)
  }
 }
-function toggleMark(item,prior=null){
+function toggleMark(item){
  if(!item)return
- if(prior?.type==='net'&&prior.token!==item.token)addMark(prior)
  if(markItems.has(item.token))markItems.delete(item.token)
  else addMark(item)
  updateMarks()
 }
+function toggleNetColor(key){
+ toggleMark({label:key,key,type:'net',ids:[],wires:[key],token:'net|'+key})
+}
+function selectPaneNets(f,keys){
+ const picked=new Set(keys)
+ f.selected=keys.length?{kind:'net',key:keys.at(-1),...(keys.length>1?{keys}:{})}:null
+ f.group=f.list.filter(p=>p.n.some(n=>picked.has(n)))
+}
 function shiftInPane(f,key){
- const net=k=>({label:k,key:k,type:'net',ids:[],wires:[k],token:'net|'+k})
- const prior=f.selected?.kind==='net'?net(f.selected.key):null
- const item=net(key),remove=markItems.has(item.token)
- f.selected=remove?null:{kind:'net',key}
- f.group=remove?[]:f.list.filter(p=>p.n.includes(key))
- toggleMark(item,prior)
- if(f===fragment)coneCard()
- else lensStatus()
+ const keys=toggledKeys(f.selected,key)
+ if(f===fragment){
+   selectPaneNets(f,keys)
+   coneCard();renderCone()
+   return
+ }
+ // Detail can contain off-scope nets. Keep those selections local.
+ const here=keys.every(n=>nets.has(n))&&(!compact||!reduction.pex&&keys.every(n=>reduction.netMembers.has(n)))
+ if(here){
+   if(keys.length)select(compact?'bus':'net',keys.at(-1),false,keys)
+   else select(null)
+ }
+ selectPaneNets(f,keys)
+ lensStatus(here?'':'Selection includes nets outside the current drawing.')
+ lensPaint()
 }
 function updateMarks(){
  if(markItems.size&&code.hidden)showDeck(false)
@@ -6315,18 +6415,33 @@ $('#markRows').onclick=()=>{
  if(markFilter&&only){only=false;$('#only').classList.remove('active');code.classList.remove('filtered')}
  paintMarks();code.scrollTop=0
 }
+function toggleNet(key){
+ const keys=toggledKeys(selected,key)
+ if(!keys.length)return select(null)
+ select(compact?'bus':'net',keys.at(-1),false,keys)
+}
 function markShortcut(e){
  if(!e.altKey&&!e.shiftKey||!(svg.contains(e.target)||code.contains(e.target)||$('#inspect').contains(e.target)))return false
- const el=e.target.closest('[data-net],[data-part]')
- const hit=el?(el.hasAttribute('data-net')?['net',el.dataset.net]:['part',el.dataset.part]):layout.full&&e.target===svg?hitPlane(e):null
+ const el=e.target.closest('[data-net],[data-bus],[data-part]')
+ const hit=el?(el.hasAttribute('data-part')?['part',el.dataset.part]:['net',el.dataset.net??el.dataset.bus]):layout.full&&e.target===svg?hitPlane(e):null
  if(!hit||!e.altKey&&hit[0]!=='net')return false
  e.preventDefault()
  const [kind,key]=hit
- const prior=e.shiftKey&&!e.altKey?currentMark():null
- select(compact&&kind==='net'&&svg.contains(e.target)?'bus':kind,key,false)
- const item=currentMark()
- if(e.shiftKey&&item&&markItems.has(item.token))select(null)
- toggleMark(item,prior)
+ const displayed=compact&&kind==='net'&&(svg.contains(e.target)||el?.hasAttribute('data-bus'))
+ if(e.altKey){
+   select(displayed?'bus':kind,key,false)
+   toggleMark(currentMark())
+ }else{
+   // A source token can be internal to a collapsed gate. Resolve the
+   // displayed aliases before switching back to the physical circuit.
+   const name=compact&&!displayed?reduction.alias.get(key):key
+   if(compact&&!reduction.netMembers.has(name)){
+     const keys=toggledKeys({keys:physicalKeys(selected)},key)
+     switchView(false,false)
+     if(keys.length)select('net',keys.at(-1),false,keys)
+     else select(null)
+   }else toggleNet(name)
+ }
  return true
 }
 
@@ -6383,6 +6498,11 @@ function lensStatus(message){
  const pins=$('#lensPins'),more=$('#lensMore')
  pins.replaceChildren();more.hidden=true
  if(!f)return
+ if(f.selected?.keys){
+   $('#lensActions').hidden=true
+   $('#lensInfo').textContent=message||f.selected.keys.length+' nets selected · '+f.selected.keys.join(', ')
+   return
+ }
  if(!key){if(!message)$('#lensInfo').textContent='Select a device or wire to locate it in the other view.';return}
  if(f.selected.kind==='part'){
    const p=f.group[0]
@@ -6416,7 +6536,11 @@ function lensSync(kind,key){
  if(kind==='bank')kind='part'
  if(kind==='bus'&&!reduction?.pex)kind='net'
  if(kind!=='part'&&kind!=='net')return
- if(lensChoose(lensState,kind,key)){lensStatus();lensPaint()}
+ if(selected?.keys&&kind==='net'){
+   const visible=new Set(lensState.list.flatMap(p=>p.n))
+   selectPaneNets(lensState,selected.keys.filter(n=>visible.has(n)))
+   lensStatus();lensPaint()
+ }else if(lensChoose(lensState,kind,key)){lensStatus();lensPaint()}
 }
 function lensPick(kind,key,follow=false){
  if(!lensState||!lensChoose(lensState,kind,key))return
@@ -6616,11 +6740,12 @@ lensPaper.onpointerup=e=>{
  const from=lensDrag;lensDrag=null
  if(!from||from.moved||from.from!==lensState)return
  const hit=hitPlane(e,lensState)
+ if(e.altKey&&hit?.[0]==='net')return toggleNetColor(hit[1])
  if(e.shiftKey&&hit?.[0]==='net')return shiftInPane(lensState,hit[1])
  lensPick(hit?.[0]||null,hit?.[1],true)
 }
 new ResizeObserver(lensPaint).observe(lensPaper)
-// A Shift-drag adds to detail. A stationary Shift-click highlights a net.
+// A Shift-drag adds to detail. A stationary Shift-click toggles net selection.
 function lensBegin(e){
  if(!e.shiftKey||e.button!==0||!document.body.classList.contains('toolsOpen'))return false
  const el=e.target.closest('[data-net],[data-part],[data-enter]')
@@ -6659,7 +6784,7 @@ function lensRelease(e){
 }
 window.addEventListener('pointerup',lensRelease,true)
 window.addEventListener('pointercancel',lensRelease,true)
-svg.setAttribute('aria-description','Shift-click nets to highlight together. Shift-drag a wire, device, gate or instance to add it to detail.')
+svg.setAttribute('aria-description','Shift-click nets to select together. Shift-drag a wire, device, gate or instance to add it to detail.')
 
 
 function transistorPanel(p,toggle=false){
@@ -6687,6 +6812,14 @@ $('#attributeToggle').onclick=()=>transistorPanel(group[idx],true)
 function inspect(){
  transistorPanel(selected?.kind==='part'||selected?.kind==='bank'?group[idx]:null)
  if(markScene!==layout||markSVG!==svg.firstElementChild){markScene=layout;markSVG=svg.firstElementChild;if(markItems.size)paintMarks()}
+ if(selected?.keys){
+   const names=selected.keys
+   $('#inspect').innerHTML='<b>'+names.length+' nets selected</b><button id="isolate">Isolate nets</button>'+
+     '<button id="clear" aria-label="Clear selection">Clear</button>'+
+     names.map(n=>'<button data-remove-net="'+esc(n)+'" title="Remove '+esc(n)+' from selection">'+esc(n)+' ×</button>').join('')
+   $('#inspect').scrollLeft=0
+   return
+ }
  if(compact){$('#inspect').innerHTML=bankInspector();markControl();return}
  let s=''
  if(!selected&&blockMode)s='<small>Double-click an instance to open it. Blue means logic 1 outside traces.</small>'
@@ -6790,7 +6923,7 @@ function divider(id,label,target,config){
    return {key:'--'+key,coord:vertical?'clientX':'clientY',sign:reverse?-1:1,size,min,max}
  }
  function set(d,delta){
-   const fitted=layout&&Math.abs(z-fitScale())<.002
+   const fitted=id!=='definitions'&&layout&&Math.abs(z-fitScale())<.002
    const reset=delta==null
    if(reset)document.body.style.removeProperty(d.key)
    else document.body.style.setProperty(d.key,Math.round(Math.max(d.min,Math.min(d.max,d.size+d.sign*delta)))+'px')
@@ -6818,6 +6951,10 @@ function divider(id,label,target,config){
 }
 divider('dock','Left sidebar','#navigator',()=>[
  $('article').classList.contains('sourceActive')&&!$('#treeTab').hidden?'sourceW':'dockW',170,innerWidth*(innerWidth<=650 ? .8 : .67)])
+// The tree split only redistributes space inside the sidebar.
+const syncDefinitions=divider('definitions','Definitions','#defList',()=>[
+ 'definitionsH',80,Math.max(80,$('#treeScroll').clientHeight-70),true])
+new ResizeObserver(syncDefinitions).observe($('#treeScroll'))
 divider('inspect','Selection details','#inspect',()=>['inspectH',32,innerHeight*.32,true])
 divider('studio','Workspace','#studioGrid',()=>['studioH',100,innerHeight*.52,true])
 divider('script','Script editor','#studioInput',()=>innerWidth<=650?
@@ -6896,7 +7033,8 @@ document.onclick=e=>{
  if(e.target.id==='calculation')return showCalculation()
  if(e.target.id==='fitGates'){focusGates();return}
  if(e.target.id==='followLarge'&&large&&selected)return goLarge({kind:selected.kind,key:selected.key})
- if(e.target.id==='isolate'){isolate(selected.key);return}
+ if(e.target.id==='isolate'){isolate(physicalKeys(selected));return}
+ if(e.target.hasAttribute('data-remove-net')){toggleNet(e.target.dataset.removeNet);return}
  if(!$('#find').contains(e.target))results.hidden=true
  if(svg.contains(e.target)&&moved)return
  if(markShortcut(e))return
@@ -6933,7 +7071,7 @@ document.onclick=e=>{
  if(e.target.id==='clear')select(null)
  if(['next','prev'].includes(e.target.id)){idx=(idx+group.length+(e.target.id==='next'?1:-1))%group.length;inspect();if(!compact||selected.kind==='bus')jump(group[idx]);reveal()}
 }
-$('#only').onclick=()=>{if(markFilter){markFilter=false;paintMarks()}const i=idx;only=!only;select(selected.kind,selected.key,false);idx=i;inspect();reveal()}
+$('#only').onclick=()=>{if(markFilter){markFilter=false;paintMarks()}const i=idx;only=!only;select(selected.kind,selected.key,false,selected.keys);idx=i;inspect();reveal()}
 function search(){
  const q=query.value.trim().toUpperCase();match=0
  const rank=a=>a[1].toUpperCase()===q?0:a[1].toUpperCase().startsWith(q)?1:2
@@ -6961,12 +7099,12 @@ $('#returnFlat').onclick=()=>{
  if(!b)return
  load(source,$('#title').textContent,b.layoutMode,deck,true)
  if(b.mode==='logic'||b.mode==='basic'||b.mode==='simple'||b.mode==='passive')chooseView(b.mode)
- if(b.sel)select(b.sel.kind,b.sel.key,false)
+ if(b.sel)select(b.sel.kind,b.sel.key,false,b.sel.keys)
  cx=b.x;cy=b.y;z=b.z;draw()
  code.scrollTop=b.scroll;code.scrollLeft=b.left
 }
 $('#flatAll').onclick=()=>{
- const net=selected?.kind==='net'?selected.key:traceTarget
+ const picked=physicalKeys(selected),net=picked.at(-1)||traceTarget
  const part=selected?.kind==='part'||selected?.kind==='bank'?group[idx]?.id:null
  if(hierarchy){if(scope!==hierarchy.root||!layout.flat)enterScope(hierarchy.root,'flat')}
  else if(!layout.full||compact){
@@ -6975,7 +7113,7 @@ $('#flatAll').onclick=()=>{
     $('#returnFlat').hidden=false
  }
  if(part&&byId.has(part))select('part',part,false)
- else if(net&&nets.has(net))select('net',net,false)
+ else if(net&&nets.has(net))select('net',net,false,picked)
  fit()
 }
 $('#mode').onchange=e=>load(source,$('#title').textContent,e.target.value,deck,true)
