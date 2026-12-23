@@ -472,7 +472,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
  </div>
  <small id="instanceCount"></small>
 </nav>
-<aside id="sourcePane" aria-label="SPICE source"><div class="bar">SPICE<small hidden id="scopeLabel"></small><button class="push" id="only">Selected only</button></div>
+<aside id="sourcePane" aria-label="SPICE source"><div class="bar"><span>SPICE</span><button id="backToTree" hidden aria-controls="treeScroll" aria-keyshortcuts="Escape">← Back to tree <kbd aria-hidden="true">Esc</kbd></button><small hidden id="scopeLabel"></small><button class="push" id="only">Selected only</button></div>
 <div id="sourceModes" hidden><button id="allSource" aria-controls="deckText" title="Original lines, including unused subcircuits">All source</button><button id="expandedSource" aria-controls="code" title="Trace resolved devices and nets in this scope">Expanded</button></div>
 <div id="deckText" hidden tabindex="0" aria-label="Complete SPICE source"></div>
 <div id="code"></div></aside>
@@ -651,6 +651,10 @@ body main>article:has(.folded){grid-template-columns:28px 0 minmax(0,1fr)}
 #navigator.folded~#dockResize{display:none}
 article>aside{grid-column:1;grid-row:2;z-index:1;height:auto}
 article>aside .bar,article>aside:has(#sourceModes:not([hidden])) .bar{padding:4px 7px;min-height:33px;font-size:12px;flex-wrap:wrap;gap:3px}
+#sourcePane .bar:has(#backToTree:not([hidden]))>span{display:none}
+#backToTree{background:#d5f5ef;color:#064d48;border-color:#91ded0;white-space:nowrap}
+#backToTree:hover,#backToTree:focus-visible{background:white}
+#backToTree kbd{font:11px Consolas,monospace;border:1px solid #89bdb7;border-radius:3px;margin-left:6px;padding:0 3px}
 #sourceModes{padding:3px 5px 6px;gap:2px}
 #sourceModes button{font-size:12px;padding:4px 6px}
 article #code,article #deckText{line-height:1.65;padding:5px 0;font-size:13px;max-height:none!important}
@@ -3492,6 +3496,7 @@ function locateDefinition(line){
 let navTree=null
 function displayHierarchy(flatParts){
  const pane=$('#deckText'),defs=$('#definitions')
+ $('#backToTree').hidden=true
  navTree=hierarchy
  if(!navTree&&flatParts?.length<=120&&flatParts.some(p=>p.t==='M')){
    const root={id:'Top',path:'',def:{name:'Top'},flat:flatParts,children:[]}
@@ -3550,6 +3555,7 @@ function treeRows(focusNode){
 function dockPage(page,folded=false){
  const nav=$('#navigator'),source=page==='source',search=page==='search'
  const fitted=layout&&Math.abs(z-fitScale())<.002
+ if(!source)$('#backToTree').hidden=true
  nav.dataset.page=page
  nav.classList.toggle('folded',folded)
  $('article').classList.toggle('sourceActive',source)
@@ -3590,7 +3596,25 @@ function openBranch(n){
    else fit()
  }
 }
-document.querySelector('#treeTab').onclick=()=>{treePage(false);treeRows()}
+function visitDefinition(line){
+ $('#defList').open=true
+ $('#backToTree').hidden=false
+ showSourceTab()
+ locateDefinition(line)
+ $('#backToTree').focus({preventScroll:true})
+}
+function returnToTree(){
+ // Do not rebuild the rows and scroll the current instance into view.
+ treePage(false)
+ const origin=$('#definitions [aria-current]')||$('#treeTab')
+ origin.focus({preventScroll:true})
+ origin.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+document.querySelector('#backToTree').onclick=returnToTree
+document.querySelector('#treeTab').onclick=()=>{
+ if(!$('#backToTree').hidden)return returnToTree()
+ treePage(false);treeRows()
+}
 document.querySelector('#searchTab').onclick=()=>treePage(true)
 document.querySelector('#treeFilter').oninput=searchBranches
 document.querySelector('#treeFilter').onkeydown=e=>{
@@ -3603,8 +3627,7 @@ document.querySelector('#treeMatches').onclick=e=>{
  if(!b)return
  treePage(false)
  if(b.dataset.line){
-   $('#defList').open=true
-   showSourceTab();locateDefinition(+b.dataset.line)
+   visitDefinition(+b.dataset.line)
  }else{
    const n=navTree.nodes.get(b.dataset.path)
    for(let a=n.parent;a;a=a.parent)navTree.openNodes.add(a)
@@ -3615,7 +3638,7 @@ document.querySelector('#allSource').onclick=()=>showDeck(true)
 document.querySelector('#expandedSource').onclick=()=>showDeck(false)
 document.querySelector('#definitions').onclick=e=>{
  const b=e.target.closest('button')
- if(b){showSourceTab();locateDefinition(+b.dataset.line)}
+ if(b)visitDefinition(+b.dataset.line)
 }
 document.querySelector('#treeToggle').onclick=()=>{
  const nav=$('#navigator')
@@ -7121,7 +7144,15 @@ query.onkeydown=e=>{
 document.onkeydown=e=>{
  if(e.target.id==='paraFind')return
  if(pathBox.open||valueBox.open||ckBox.open||markBox.open||indexMap.open||indexWait.open||document.querySelector("#delayBox").open||$('#calcBox').open||libraryDialog.open||projectPicker.open||originBox.open||cone.open||dialog.open||$('#truthDialog').open||$('#definitionDialog').open)return
- if(e.key==='Escape'){if(!results.hidden){results.hidden=true;query.blur()}else select(null)}
+ if(e.key==='Escape'){
+   if(e.defaultPrevented||document.querySelector('dialog[open]'))return
+   if(!results.hidden){results.hidden=true;query.blur();return}
+   if(e.target.matches('input,textarea,select')||e.target.isContentEditable)return
+   if(!$('#backToTree').hidden&&!$('#navigator').classList.contains('folded')){
+     e.preventDefault();returnToTree();return
+   }
+   select(null)
+ }
  if(e.key==='/'&&e.target!==query){e.preventDefault();query.focus();query.select()}
 }
 let priorFlat=null
