@@ -40,7 +40,7 @@
 #stage{min-height:160px}#map{background:#f7fbfded}#toggleView{border:1px solid #94c9bf;border-radius:7px;background:#e9f7f4;color:#00695e;padding:6px;font:600 14px "Segoe UI"}
 #summary{background:#f0f8f7;color:#275b58;padding:10px 14px;font-size:13px}#summary b{margin-right:10px}#summary span{margin-left:8px}
 #inspect #locate{background:#00766e;color:white}#inspect [data-bus]{color:#00695e;background:#e6f5f3}
-.logicBody{fill:#e7f4f8;stroke-width:3.4}.gate.lit .logicBody,.gate:hover .logicBody{fill:#a9efde}.gate text{font-family:"Segoe UI",sans-serif}
+.logicBody{fill:var(--child-paper,#e7f4f8);stroke-width:3.4}.gate.lit .logicBody,.gate:hover .logicBody{fill:#a9efde}.gate text{font-family:"Segoe UI",sans-serif}
 #truthDialog{max-width:440px}#truthDialog table{border-collapse:collapse;width:100%;margin:20px 0}#truthDialog td,#truthDialog th{padding:10px 12px;text-align:center;border-bottom:1px solid #cee2e5;font-family:Consolas,monospace}#truthDialog tr>:last-child{background:#dff6ef;color:#056651;font-weight:bold}
 #inspect [data-original]{color:#006c64}
 #logicBar{padding:9px 16px;display:flex;flex-wrap:wrap;gap:9px;align-items:center;border-bottom:1px solid #dae6ea}#logicBar button,#logicBar span{padding:6px 10px;font:600 14px Consolas,monospace;border-radius:7px}#logicBar span{background:#eef3f7}#logicBar button[aria-pressed=true],#logicBar .high{background:#3155ab;color:white}.net.high:not(.selected){color:#3155ab}.net.high:not(.selected) rect{fill:#e3ebff;stroke:#7795de}
@@ -49,7 +49,16 @@
 #treeNav button,#instances{font-size:13px;padding:6px 9px}#treeNav button:disabled{opacity:.5}
 #instances{max-width:180px;background:white;border:1px solid #c7d6de;border-radius:7px}
 #crumbs button:last-child{background:#00756c;color:white}
-.instance{cursor:pointer;color:#12435b}.instance rect{fill:#f2f8fc;stroke:#38748b;stroke-width:2}
+#drawing .instance.gate:is(.chosen,:hover) .logicBody{fill:#d7f7ef;stroke:#008173;stroke-width:3}
+/* Tint the frame fill alone. Keep wire crossover gaps on the local paper. */
+#drawing [data-frame]:has(>.instance.unfolded){--frame-tint:#cce3f7;--frame-paper:#e5f1fb}
+#drawing [data-frame] [data-frame]:has(>.instance.unfolded){--frame-tint:#b6e7dd;--frame-paper:#cdece4}
+#drawing [data-frame] [data-frame] [data-frame]:has(>.instance.unfolded){--frame-tint:#d8d2f7;--frame-paper:#d2dfed}
+#drawing [data-frame]:has(>.instance.unfolded){--child-paper:color-mix(in srgb,var(--frame-paper) 85%,#4085aa)}
+#drawing .instance.unfolded rect{fill:var(--frame-tint);fill-opacity:.5;stroke:#377e91;stroke-width:2}
+#drawing [data-frame] .net text{stroke:var(--frame-paper)}
+#drawing .instance.unfolded:is(.chosen,:hover) rect{stroke:#008173;stroke-width:3}
+.instance{cursor:pointer;color:#12435b}.instance rect{fill:var(--child-paper,#f2f8fc);stroke:#38748b;stroke-width:2}
 .instance:hover rect,.instance.chosen rect{fill:#d7f7ef;stroke:#008173;stroke-width:3}
 #definitionDialog pre{overflow:auto;background:#13293b;color:#cce9ef;padding:14px;border-radius:8px;max-height:48vh}
 #definitionDialog p{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -482,7 +491,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 <div id="sourceModes" hidden><button id="allSource" aria-controls="deckText" title="Original lines, including unused subcircuits">All source</button><button id="expandedSource" aria-controls="code" title="Trace resolved devices and nets in this scope">Expanded</button></div>
 <div id="deckText" hidden tabindex="0" aria-label="Complete SPICE source"></div>
 <div id="code"></div></aside>
-<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to select together.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
+<section aria-label="Schematic"><div class="bar"><select id="toggleView" aria-label="Circuit detail" hidden><option value="physical">Full circuit</option><option value="simple">Simplified</option></select><button id="collapseInside" title="Close all open frames in this drawing" hidden>Collapse all</button><button id="logicShortcut" hidden title="Show recognized gates and remaining devices">Logic gates</button><button id="returnFlat" hidden>← Previous view</button><button id="expand" title="Toggle source panel">Hide source</button><select id="mode" aria-label="Layout" hidden><option value="reference">Reference</option><option value="auto">Automatic</option></select><select hidden id="regions" aria-label="Go to circuit group"></select><div id="treeNav" hidden><button id="upScope">← Back</button><div id="crumbs"></div><select id="instances" aria-label="Instance path"></select><button class="push" id="definition">Source definition</button></div><button id="lensBtn" aria-pressed="false" title="Open a linked detail pane. Drag from source or Ctrl+Shift-click a source net to add it. Shift-click nets to select together.">Detail</button><button class="push" id="minus" aria-label="Zoom out">−</button><span id="zoom"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="focus">Focus</button></div>
 <div id="paraBar" hidden></div><div id="stages" hidden></div><div id="hierarchy" hidden><button id="overviewBtn">All blocks</button><select aria-label="Block" id="blocks"></select><small id="route"></small><span id="paging"><button id="backPage">‹</button><small id="range"></small><button id="forwardPage">›</button></span></div><div id="summary" hidden></div><div id="logicBar" hidden></div><div id="traceBar" aria-live="polite" hidden></div><div id="markTray" hidden><div id="markList"></div><button id="markTogether">Fit marks</button><button id="markRows" aria-pressed="false">Marked lines</button><button id="marksClear">Clear colors</button></div><div id="desk"><div id="stage" tabindex="0" aria-haspopup="menu" aria-controls="viewMenu" aria-keyshortcuts="Shift+F10" aria-label="Schematic view"><div id="overview" hidden></div><canvas id="plane" hidden></canvas><svg id="drawing" aria-label="Circuit schematic"></svg><svg id="map" aria-label="Click to navigate circuit overview"></svg></div>
 <div id="lens" hidden role="region" aria-label="Linked detail schematic">
 <div id="lensBar"><b>Detail</b><small id="lensSize"></small><button class="push" id="lensUndo" title="Undo last addition and restore zoom">Undo</button><button id="lensFit">Fit</button><button id="lensClear">Clear</button><button id="lensClose" aria-label="Close detail" title="Close detail · keep this selection">×</button></div>
@@ -505,6 +514,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 <footer><span>Matching net labels connect. Dots mark junctions. Blue arrows jump to another group.</span><span>Drag to pan · Scroll to zoom · Esc to clear</span></footer></main>
 <div id="viewMenuLayer" hidden>
  <div id="viewMenu" role="menu" aria-label="Schematic actions">
+  <button role="menuitem" tabindex="-1" id="insideAction" hidden>Show inside</button>
   <button role="menuitem" tabindex="-1" id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button>
   <button role="menuitemcheckbox" tabindex="-1" id="showBulk" aria-checked="false" hidden title="Toggle conventional MOS body ties. All pins remain in source and device details.">Show bulk</button>
   <button role="menuitem" tabindex="-1" data-action="expand">Show source</button>
@@ -1390,7 +1400,7 @@ function orderTracks(band){
  }
  return order.map(i=>band[i])
 }
-function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=false){
+function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=false,frameRoles=null){
  const chain=tree?.children.length>1&&!tree.own.length&&tree.children.every(c=>c.flat.length===tree.children[0].flat.length&&c.flat.length>=8&&c.flat.length<=96&&c.def===tree.children[0].def)&&tree.children.length<=16
  const stride=chain?Math.max(2,Math.round(Math.sqrt(ps.length*1.5)/tree.children.length)):0
  const N=ps.length
@@ -1504,7 +1514,8 @@ function wholeCircuit(ps,clusters,tree=null,src=null,scopeNets=null,filterPins=f
  }
  // Match complementary controls within each diffusion-connected component.
  // Grouping is geometric only, including when a gate is not recognized.
- if(src!==null&&N<=120)circuitPorts(wires,tree,src)
+ if(frameRoles){for(const w of wires.values())if(!w.flags)w.role=frameRoles.get(w.n)}
+ else if(src!==null&&N<=120)circuitPorts(wires,tree,src)
  if(src!==null&&N<=9&&!tree?.parent&&ps.some(p=>p.t==='D')){
    const star=diodeBranches(cells,wires,positions)
    if(star)return star
@@ -1929,6 +1940,16 @@ function schedulePaint(){
    else paintWhole()
  })
 }
+function partPaths(p){
+   return {
+    ...passivePath,
+    V:'M0 -32V-20M0 20V32M-5 -9H5M0 -14V-4M-5 9H5',
+    I:'M0 -32V-20M0 20V32M0 -12V12L-6 5M0 12L6 5',
+    Q:'M0 -32V-20L-13 -9M-13 9L0 20V32M-13 -16V16M-32 0H-13',
+    M:mosPath(p.mos),
+    J:'M0 -32V-17H-7M-7 -20V20M-7 17H0V32M-32 0H-7'
+   }
+}
 function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,wireColors=coloredNets,deviceColors=coloredParts}=drawingState()){
  const W=svg.clientWidth,H=svg.clientHeight,r=Math.min(devicePixelRatio,2),g=plane.getContext('2d')
  if(plane.width!==Math.round(W*r)||plane.height!==Math.round(H*r)){plane.width=Math.round(W*r);plane.height=Math.round(H*r)}
@@ -2019,14 +2040,7 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
    if(lit||tint){g.fillStyle=tint?tint[2]+'99':'#c2f3e8ac';g.beginPath();g.roundRect(-39,-37,78,74,16);g.fill();g.fillStyle=color}
    g.strokeStyle=color;g.lineWidth=Math.max(lit?3.4:2.5,1/z)
    g.save();if(c.horizontal)g.rotate(-Math.PI/2);g.scale(1,c.flip?-1:1)
-   const types={
-    ...passivePath,
-    V:'M0 -32V-20M0 20V32M-5 -9H5M0 -14V-4M-5 9H5',
-    I:'M0 -32V-20M0 20V32M0 -12V12L-6 5M0 12L6 5',
-    Q:'M0 -32V-20L-13 -9M-13 9L0 20V32M-13 -16V16M-32 0H-13',
-    M:mosPath(p.mos),
-    J:'M0 -32V-17H-7M-7 -20V20M-7 17H0V32M-32 0H-7'
-   }
+   const types=partPaths(p)
    g.stroke(new Path2D(types[p.t]||'M0 -32V-20L18 0L0 20L-18 0L0 -20M0 20V32'))
    const hiddenBody=c.pins[3]?.implicit&&!showBody
    if(p.n.length===4&&!hiddenBody){g.beginPath();path(p.t==='M'?-7:'EG'.includes(p.t)?18:0,0,32,0);if(!'MQ'.includes(p.t))path(-32,0,-18,0);g.stroke()}
@@ -2329,14 +2343,26 @@ function gateSymbol(g,x,y,text){
    }
    detail+=text(21,5,g.family==='AOI'?'≥1':'&',16)
  }
- const html='<g class="part gate" data-part="'+esc(g.id)+'" transform="translate('+x+' '+y+')"><title>'+esc(g.caption+' = '+gateExpression(g)+' · '+g.members.map(p=>p.id).join(', '))+'</title><path class="logicBody" d="'+shape+'"/>'+(g.family==='XOR'?'<path d="M-59 -36Q-30 0 -59 36" style="stroke-width:3.4;fill:none"/>':'<circle class="logicBody" cx="46" r="7"/>')+detail+text(0,top-15,g.gate,19)+text(0,bot+27,g.members.length+' MOS',14)+'</g>'
+ const leaf=g.closed,frame=g.revealed
+ const target=leaf?'class="instance gate" data-enter="'+esc(leaf.path)+'"':'class="part gate" data-part="'+esc(g.id)+'"'
+ const tip=leaf?leaf.path+' · '+leaf.def.name+' · Right-click to show inside':g.caption+' = '+gateExpression(g)+' · '+g.members.map(p=>p.id).join(', ')
+ const html='<g '+target+' transform="translate('+x+' '+y+')"><title>'+esc(tip)+'</title><path class="logicBody" d="'+shape+'"/>'+(g.family==='XOR'?'<path d="M-59 -36Q-30 0 -59 36" style="stroke-width:3.4;fill:none"/>':'<circle class="logicBody" cx="46" r="7"/>')+detail+(frame?'':text(0,top-15,leaf?netCaption(leaf.id,10):g.gate,19))+text(0,bot+27,leaf?netCaption(leaf.def.name,12):g.members.length+' MOS',14)+'</g>'
+ if(frame){
+   // Opening a single-gate leaf exposes its mapped members without moving
+   // any sibling or rerouting the signal tree behind the symbol.
+   const panel='<g class="instance unfolded" data-enter="'+esc(frame.path)+'" transform="translate('+x+' '+y+')">'+
+     '<title>Double-click to open '+esc(frame.path)+' · Right-click to hide inside</title>'+
+     '<rect x="-68" y="'+(top-35)+'" width="136" height="'+(2*height+70)+'" rx="8"/>'+
+     text(0,top-13,netCaption(frame.id+' · '+frame.def.name,13),15)+'</g>'
+   return {offsets,html:'<g data-frame="'+esc(frame.path)+'">'+panel+html+'</g>'}
+ }
  return {offsets,html}
 }
 // Small combinational cones get one physical stroke tree per visible net.
 // An empty lane carries a signal across a column without a label jump.
 function routedGates(columns,drive,tools){
  const {text,net,label,wire,block}=tools
- if(columns.length>6||drive.size>14||[...drive.values()].some(g=>g.inputs.length>2||g.inputs.some(n=>(drive.get(n)?.col??-1)>=g.col)))return
+ if(columns.length>(tools.inline?9:6)||drive.size>14||[...drive.values()].some(g=>g.inputs.length>2||g.inputs.some(n=>(drive.get(n)?.col??-1)>=g.col)))return
  const uses=new Map,inputs=[]
  for(const g of drive.values())for(const n of g.inputs){
    if(!drive.has(n)&&!uses.has(n))inputs.push(n)
@@ -2347,7 +2373,7 @@ function routedGates(columns,drive,tools){
  for(const n of [...inputs,...drive.keys()]){
    for(let i=(drive.get(n)?.col??-1)+1;i<(uses.get(n)??columns.length);i++)rows[i].push({n,ins:[n]})
  }
- if(rows.some(a=>a.length>4))return
+ if(rows.some(a=>a.length>(tools.inline?5:4)))return
  const ordered=a=>a.length<2?[a]:a.flatMap(x=>ordered(a.filter(v=>v!==x)).map(list=>[x,...list]))
  // Try each vertical order at a layer, retaining its best preceding order.
  const height=t=>t.g?(block?222:150):50
@@ -2382,6 +2408,57 @@ function routedGates(columns,drive,tools){
    dots.push([n,x,y])
    names.push(net(n,'<circle cx="'+x+'" cy="'+y+'" r="5" style="fill:currentColor;stroke:none"/>'))
  }
+ // In a frame carry pass-through wires straight to the next pin when
+ // the outer lane is clear. A terminal with no load stays at its source.
+ // Center a gate between the two destinations of its feed-throughs.
+ // Reserve space for the full symbol and caption before straightening
+ // each through lane. An unrelated pass must never run behind a gate.
+ if(tools.inline)for(const [i,list] of stack.entries()){
+   const active=list.filter(p=>p.g),next=stack[i+1],prev=stack[i-1]
+   if(active.length===1){
+     const gate=active[0]
+     const targets=gate.ins.map(n=>next?.find(p=>p.g&&p.ins.includes(n)))
+     if(targets.length===2&&targets.every(Boolean)&&targets[0]!==targets[1]){
+       gate.y=(targets[0].y+targets[1].y)/2
+     }else if(prev){
+       const drivers=prev.filter(p=>gate.ins.includes(p.n))
+       if(drivers.length===gate.ins.length)gate.y=drivers.reduce((a,b)=>a+b.y,0)/drivers.length
+     }
+   }
+   const reserved=active.slice()
+   for(const row of list)if(!row.g){
+     const source=prev?.find(p=>p.n===row.n)
+     const targets=next?.filter(p=>p.ins.includes(row.n))||[]
+     const destination=targets[0]
+     let y=source?.y??row.y
+     if(destination&&targets.length===1&&destination.g){
+       const mate=active.find(p=>p.ins.includes(row.n))
+       if(!source||mate)y=destination.y+(destination.y<(mate?.y??h/2)?-17:17)
+     }
+     const free=t=>t>=12&&t<=h-12&&reserved.every(p=>Math.abs(p.y-t)>=(p.g?78:36))
+     let lane
+     for(let d=0;d<=h;d++){
+       if(free(y-d)){lane=y-d;break}
+       if(free(y+d)){lane=y+d;break}
+     }
+     if(lane===undefined)return
+     row.y=lane;reserved.push(row)
+   }
+   list.sort((a,b)=>a.y-b.y)
+ }
+ // Use one horizontal track through consecutive columns when all symbols
+ // and other feed-throughs clear it. Preserve their order at both ends.
+ if(tools.inline)for(const n of [...inputs,...drive.keys()]){
+   const lanes=stack.filter(list=>list.some(t=>!t.g&&t.n===n))
+   if(lanes.length<2)continue
+   const rows=lanes.map(list=>list.find(t=>t.n===n))
+   const ys=rows.map(t=>t.y)
+   for(const y of ys)if(lanes.every((col,i)=>col.every(t=>t===rows[i]||
+     Math.sign(t.y-y)===Math.sign(t.y-ys[i])&&Math.abs(t.y-y)>=(t.g?78:36)))){
+     for(const t of rows)t.y=y
+     break
+   }
+ }
  const sources=new Map()
  const first=stack[0]
  const average=n=>{
@@ -2392,7 +2469,7 @@ function routedGates(columns,drive,tools){
  for(const [i,n] of inputs.entries())sources.set(n,{x:94,edge:94,y:i})
  let w
  for(const [i,list] of stack.entries()){
-   const x=block?324+396*i:265+315*i,taps=new Map
+   const x=block?324+396*i:tools.inline?275+239*i:265+315*i,taps=new Map
    for(const t of list){
      const order=[...t.ins].sort((a,b)=>sources.get(a).y-sources.get(b).y)
      if(t.g){
@@ -2477,7 +2554,7 @@ function routedGates(columns,drive,tools){
      }else{
        let edge=start
        if(g&&uses.has(n)){
-         const center=x+(block?150:96),caption=netCaption(n,8)
+         const center=x+(block?150:96),caption=netCaption(tools.inline?n.split('/').pop():n,8)
          names.push(net(n,text(center,y-10,caption,15)))
          edge=center+Math.ceil(5*caption.length)+4
        }
@@ -2833,8 +2910,11 @@ function logicLayout(r){
  const body=[],links=[],names=[]
  const text=(x,y,v,size=17)=>'<text x="'+x+'" y="'+y+'" style="text-anchor:middle;font-size:'+size+'px">'+esc(v)+'</text>'
  const net=(n,svg)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title>'+svg+'</g>'
- const wire=(n,path)=>net(n,'<path d="'+path+'" style="stroke:white;stroke-width:10"/><path d="'+path+'"/><path d="'+path+'" style="stroke:transparent;stroke-width:14"/>')
- const label=(n,x,y,side=0)=>net(n,netLabel(n,x,y,side))
+ const wire=(n,path)=>net(n,'<path d="'+path+'" style="stroke:var(--frame-paper,white);stroke-width:10"/><path d="'+path+'"/><path d="'+path+'" style="stroke:transparent;stroke-width:14"/>')
+ const label=(n,x,y,side=0)=>{
+   if(r.ports&&side){r.ports.set(n,{x:x-side*38,y,side});return ''}
+   return net(n,netLabel(n,x,y,side))
+ }
  if(banks.length!==found.length){
    const symbol=railSymbols(nets)
    const mark=(n,x,y)=>{
@@ -2847,7 +2927,7 @@ function logicLayout(r){
    if(mix)return mix
  }
  if(!paired){
-   const tools={text,net,label,wire}
+   const tools={text,net,label,wire,inline:!!r.ports}
    const joined=banks.length===found.length?routedGates(columns,drive,tools):null
    if(joined)return joined
  }
@@ -2920,7 +3000,7 @@ function logicLayout(r){
    for(const [id,p] of more.positions){const v={x:p.x,y:p.y+h+35};positions.set(id,v);cells.push(v)}
    h+=more.h+35;w=Math.max(w,more.w)
  }
- return {positions,cells,w,h,html,logic:true}
+ return {positions,cells,w,h,html,logic:true,pair:paired}
 }
 function focusGates(){
  if(!layout.logic||!logicMode?.found.length)return
@@ -2931,15 +3011,16 @@ function focusGates(){
  draw()
 }
 function gateInfo(){
- const b=reduction.lookup.get(group[idx].id)
+ const b=layout.gates?.get(selected.key)||reduction.lookup.get(group[idx].id)
+ const type=layout.gates?'net':'bus'
  const p=group[idx]
  if(!b.gate)return '<b>'+esc(p.id)+'</b><small>Original device · '+esc(p.v)+'</small><button id="locate">Locate '+esc(p.id)+'</button>'
- return '<b>'+esc(b.gate)+'</b>'+b.inputs.map(n=>tag('bus',n)).join('')+' → '+tag('bus',b.output)+'<button id="truthBtn">Truth table</button>'+b.members.map(q=>'<button data-original="'+esc(q.id)+'" title="'+esc(q.id)+'">'+esc(q.id.split('@')[0])+' ↗</button>').join('')+'<button id="clear">×</button>'
+ return '<b>'+esc(b.gate)+'</b>'+b.inputs.map(n=>tag(type,n)).join('')+' → '+tag(type,b.output)+'<button id="truthBtn">Truth table</button>'+b.members.map(q=>'<button data-original="'+esc(q.id)+'" title="'+esc(q.id)+'">'+esc(q.id.split('@')[0])+' ↗</button>').join('')+'<button id="clear">×</button>'
 }
 function truthDialog(){
- const g=reduction.lookup.get(group[idx].id),d=$('#truthDialog')
+ const g=layout.gates?.get(selected.key)||reduction.lookup.get(group[idx].id),d=$('#truthDialog')
  d.innerHTML='<h2>'+esc(g.caption)+'</h2><p class="expression">'+esc(g.output+' = '+gateExpression(g))+'</p><p>Ideal switches · ∧ AND · ∨ OR · ¬ NOT · ⊕ XOR · * output</p><table><thead><tr>'+g.n.map((n,i)=>'<th>'+esc(n)+(i===g.inputs.length?' *':'')+'</th>').join('')+'</tr></thead><tbody>'+[...g.truth].map((bit,i)=>'<tr>'+[...i.toString(2).padStart(g.inputs.length,'0'),bit].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table><form method="dialog"><button class="primary">Close</button></form>'
- const values=reduction.liveLogic
+ const values=(layout.gates?logicMode:reduction).liveLogic
  if(!$('#logicBar').hidden&&values&&g.inputs.every(n=>values.has(n))){
    const active=g.inputs.reduce((i,n)=>2*i+values.get(n),0)
    d.querySelectorAll('tbody tr')[active].setAttribute('aria-current','true')
@@ -3798,7 +3879,7 @@ function branchAction(e){
 }
 document.querySelector('#branches').onclick=document.querySelector('#branches').onkeydown=branchAction
 function rememberScope(){
- return {node:scope,mode:blockMode?'blocks':layout.flat?'flat':compact?reduction.primitive?'basic':reduction.logic?'logic':reduction.passive?'passive':'simple':'physical',x:cx,y:cy,z,scroll:code.scrollTop,left:code.scrollLeft,sel:selected?{...selected}:null,idx,only,all:code.hidden,line:$('#deckText .located')?.dataset.line,deckY:$('#deckText').scrollTop,deckX:$('#deckText').scrollLeft}
+ return {node:scope,frames:blockMode?new Set(unfolded.get(scope)):null,mode:blockMode?'blocks':layout.flat?'flat':compact?reduction.primitive?'basic':reduction.logic?'logic':reduction.passive?'passive':'simple':'physical',x:cx,y:cy,z,scroll:code.scrollTop,left:code.scrollLeft,sel:selected?{...selected}:null,idx,only,all:code.hidden,line:$('#deckText .located')?.dataset.line,deckY:$('#deckText').scrollTop,deckX:$('#deckText').scrollLeft}
 }
 function enterScope(node,mode,restore){
  if(!node)return
@@ -3817,12 +3898,13 @@ function enterScope(node,mode,restore){
  try{load(scopeSource(node),hierarchy.name,mode==='flat'||mode==='physical'&&node.flat.length>48?'flat':mode==='physical'?'physical':'reference')}finally{insideScope=false}
  if(!node.parent){hierarchy.rootLogic=logicMode;hierarchy.detailGraph={byId,nets}}
  
- const blockable=node.children.length&&!node.own.length&&node.children.length<=150
+ const blockable=node.children.length&&canUnfold(node)
  if(blockable){
    $('#toggleView').insertAdjacentHTML('afterbegin','<option value="blocks">Instances</option>')
    $('#toggleView').hidden=false
  }
- const view=mode||(blockable&&(!node.parent||node.children.some(c=>c.children.length))?'blocks':node.children.length&&logicMode?'logic':blockable?'blocks':'physical')
+ const view=mode||(blockable&&!node.own.length&&(!node.parent||node.children.some(c=>c.children.length))?'blocks':node.children.length&&logicMode?'logic':blockable&&!node.own.length?'blocks':'physical')
+ if(restore?.frames)unfolded.set(node,restore.frames)
  if(view==='blocks'&&blockable)drawInstances(node)
  else if(view==='logic'&&logicMode||view==='basic'&&logicMode?.basic||view==='simple'&&analogMode||view==='passive'&&passiveMode)chooseView(view)
  if(code.hidden)locateDefinition(node.def.line)
@@ -3925,11 +4007,416 @@ function connectedInstances(sorted,{text,wire,label}){
  const view=routedGates(columns,drive,{text,wire,net,block,label:(n,x,y,side)=>label(n,x-side,y,side)})
  if(view)return result(view.html,view.w,view.h)
 }
-function drawInstances(node){
- blockMode=true
- const children=node.children,pos=new Map,at=new Map,rails=/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/
- const terminals=new Map
- const sorted=children.map((child,i)=>{
+
+// Unfold only in the displayed parent. The bound nodes, source, and physical
+// devices remain the same objects regardless of which frames are open.
+const unfolded=new WeakMap()
+const canUnfold=node=>node.children.length<=150&&node.own.length<=120
+document.querySelector('#collapseInside').onclick=()=>{
+ if(blockMode&&unfolded.get(scope)?.size)toggleInside(null)
+}
+function toggleInside(node){
+ const open=unfolded.get(scope)||new Set()
+ const fitted=Math.abs(z-fitScale())<.0001&&Math.abs(cx-layout.w/2)<.01&&Math.abs(cy-layout.h/2)<.01
+ function anchor(){
+   const el=[...svg.querySelectorAll('[data-enter]')].find(e=>e.dataset.enter===node.path)?.querySelector('rect')
+   if(!el)return layout.positions.get(node.flat[0].id)
+   const box=el.getBBox()
+   return new DOMPoint(box.x+box.width/2,box.y+box.height/2).matrixTransform(svg.getScreenCTM().inverse().multiply(el.getScreenCTM()))
+ }
+ const camera={cx,cy,z},before=node&&anchor()
+ const prev=selected,index=idx,filtered=only
+ const panes=[code,$('#deckText')].map(el=>({el,x:el.scrollLeft,y:el.scrollTop}))
+ const owner=prev?.kind==='insideGate'?scope.flat.find(r=>r.id===group[0]?.id)?.owner:null
+ if(!node)open.clear()
+ else if(open.has(node)){
+   for(const child of open)if(child===node||child.path.startsWith(node.path+'/'))open.delete(child)
+ }else open.add(node)
+ unfolded.set(scope,open)
+ drawInstances(scope)
+ if(prev){
+   only=filtered
+   // A hidden leaf belongs to its nearest still-visible enclosing call.
+   let call=prev.kind==='instance'?hierarchy.nodes.get(prev.key):owner&&!layout.gates?.has(prev.key)?owner:null
+   while(call&&call.parent!==scope&&!open.has(call.parent))call=call.parent
+   if(call)select('instance',call.path,false)
+   else select(prev.kind,prev.key,false,prev.keys)
+   idx=Math.min(index,Math.max(0,group.length-1));inspect()
+ }
+ for(const {el,x,y} of panes){el.scrollLeft=x;el.scrollTop=y}
+ if(!fitted){
+   const after=node&&anchor()
+   cx=camera.cx+(node?after.x-before.x:0);cy=camera.cy+(node?after.y-before.y:0)
+   z=camera.z;draw()
+ }
+}
+function insideDrawing(node,open){
+ const gates=new Map()
+ const text=(x,y,v,size=16,align='middle')=>'<text x="'+x+'" y="'+y+'" style="text-anchor:'+align+';font-size:'+size+'px">'+esc(v)+'</text>'
+ const net=(n,html)=>'<g class="net" data-net="'+esc(n)+'"><title>'+esc(n)+'</title>'+html+'</g>'
+ const move=(x,y,s)=>'<g transform="translate('+x+' '+y+')">'+s+'</g>'
+ const dot=(x,y)=>'<circle cx="'+x+'" cy="'+y+'" r="2.4" style="fill:currentColor"/>'
+ // Separate the two axes at crossovers. The wider transparent hit stroke
+ // is clipped to the same segment as its visible wire.
+ function paths(){
+   let v='',h='',dots=''
+   return {
+     line(n,x,y,u,b){
+       if(x===u&&y===b)return
+       const d='M'+x+' '+y+'L'+u+' '+b
+       const line=net(n,'<path style="stroke:transparent;stroke-width:11" d="'+d+'"/>'+
+         (y===b&&Math.abs(x-u)>10?'<path style="stroke:var(--frame-paper,white);stroke-width:9" d="M'+(Math.min(x,u)+4)+' '+y+'H'+(Math.max(x,u)-4)+'"/>':'')+'<path d="'+d+'"/>')
+       if(x===u)v+=line;else h+=line
+     },
+     dot(n,x,y){dots+=net(n,dot(x,y))},
+     html:()=>v+h+dots
+   }
+ }
+ function block(a){
+   const {child}=a
+   const pins=[...a.left.map(p=>({...p,side:-1})),...a.right.map(p=>({...p,side:1}))]
+   if(!open.has(child)){
+     // Closed primitive-only leaves may use their own outline. The hit
+     // target and caption still identify the call, not a member transistor.
+     const bank=logicMode?.lookup.get(child.flat[0].id)
+     if(child.parent!==node&&!child.children.length&&bank?.gate&&bank.members.length===child.own.length&&
+        bank.inputs.length===a.left.length&&a.right.length===1&&a.right[0].n===bank.output&&
+        bank.inputs.every(n=>a.left.some(p=>p.n===n))){
+       const g={...bank,closed:child}
+       const x=-gateStart(g),y=76+17*Math.max(0,g.inputs.length-2)
+       const symbol=gateSymbol(g,x,y,text)
+       for(const pin of pins)pin.y=y+(pin.side<0?symbol.offsets[g.inputs.indexOf(pin.n)]:0)
+       const positions=new Map(child.own.map(p=>[p.id,{x,y}]))
+       return {w:x+gateEnd(g),h:2*y,pins,positions,html:symbol.html,symbol:true}
+     }
+     const w=148,h=Math.max(2,a.left.length,a.right.length)*34+58
+     const positions=new Map(child.flat.map(p=>[p.id,{x:w/2,y:h/2}]))
+     const offsets=[0,0]
+     for(const p of pins){
+       const i=p.side===1?1:0
+       p.y=h/2+19+34*(offsets[i]++-((i?a.right:a.left).length-1)/2)
+     }
+     return frame(child,{w,h,pins,positions,html:''},false)
+   }
+   // A symbol can stand for one closed leaf, never several child instances.
+   // A branch with descendants is composed using only its immediate calls.
+   const content=logic(child,pins)||(child.children.length?compose(child,pins):devices(child,pins))
+   return frame(child,content,true)
+ }
+ function frame(child,box,opened){
+   const {w,h,pins}=box
+   const heading=opened?child.id+'  ·  '+child.def.name:child.id
+   const ink='<title>Double-click to open '+esc(child.path)+' · Right-click to '+(opened?'hide':'show')+' inside</title>'+
+     '<rect width="'+w+'" height="'+h+'" rx="8"/>'+
+     text(w/2,22,netCaption(heading,Math.floor(w/11)),19)+
+     (opened?'':text(w/2,43,netCaption(child.def.name,13),16))
+   const body='<g class="instance'+(opened?' unfolded':'')+'" data-enter="'+esc(child.path)+'">'+ink+'</g>'
+   let names=''
+   for(const {n,formal,y,side} of pins){
+     const x=side===1?w:0
+     names+=net(n,text(x-side*8,y+(opened?-6:5),netCaption(formal,7),15,side===1?'end':'start'))
+   }
+   box.html='<g data-frame="'+esc(child.path)+'">'+body+box.html+names+'</g>'
+   return box
+ }
+ // Embed the regular logic drawing with explicit terminals. Never infer
+ // a gate from the instance name or merge private copies by definition.
+ function logic(child,pins){
+   if(!logicMode||child.flat.length>120)return
+   const banks=[...new Set(child.flat.map(r=>logicMode.lookup.get(r.id)))].map(b=>({...b}))
+   const found=banks.filter(b=>b.gate)
+   if(!found.length)return
+   const owned=new Set(child.flat.map(r=>r.id))
+   if(banks.some(b=>b.members.some(p=>!owned.has(p.id))))return
+   if(child.children.length){
+     if(child.own.length||banks.length!==found.length||found.length!==child.children.length)return
+     for(const leaf of child.children){
+       if(leaf.children.length)return
+       const gate=found.find(g=>g.members.length===leaf.own.length&&g.members.every(p=>p.id.split('@')[1]===leaf.path))
+       if(!gate)return
+       if(open.has(leaf))gate.revealed=leaf
+       else gate.closed=leaf
+     }
+   }
+   const ports=new Map()
+   const result=logicLayout({found,banks,ports})
+   const wired=(result.segments||result.pair)&&pins.length===ports.size&&pins.every(p=>ports.get(p.n)?.side===p.side)&&
+     [...ports.values()].every(p=>p.x===(p.side<0?94:result.w-94)||result.pair)
+   // Preserve hierarchy and the parent wiring on large or irregular
+   // groups whose gate layout has no single unambiguous boundary.
+   if(!wired&&child.children.length)return
+   const drawing=wired?result:logicLayout({found,banks})
+   const positions=new Map(),wires=paths()
+   const dx=wired?(drawing.pair?-38:-42):84,dy=38,w=drawing.w+2*dx,h=drawing.h+dy+12
+   for(const b of banks){
+     const pos=drawing.positions.get(b.id)
+     if(!pos)return
+     for(const p of b.members)positions.set(p.id,{x:pos.x+dx,y:pos.y+dy})
+   }
+   for(const g of found)if(!g.closed)gates.set(g.id,g)
+   let labels=''
+   for(const pin of pins){
+     const end=pin.side<0?0:w
+     if(wired){
+       const port=ports.get(pin.n)
+       pin.y=port.y+dy
+       wires.line(pin.n,end,pin.y,port.x+dx,pin.y)
+     }else{
+       const list=pins.filter(p=>p.side===pin.side)
+       pin.y=dy+(list.indexOf(pin)+1)*drawing.h/(list.length+1)
+       wires.line(pin.n,end,pin.y,end-68*pin.side,pin.y)
+       labels+=net(pin.n,text(end-39*pin.side,pin.y+18,netCaption(pin.n,8),13))
+     }
+   }
+   return {w,h,pins,positions,html:move(dx,dy,drawing.html)+wires.html()+labels}
+ }
+ function devices(child,pins){
+   const roles=new Map()
+   for(const pin of pins)if(!roles.has(pin.n))roles.set(pin.n,pin.side===1?'out':'in')
+   const model=wholeCircuit(child.flat.map(r=>byId.get(r.id)),[],child,null,null,true,roles)
+   const dx=model.routes.some(r=>r.port&&r.role==='in')?-55:16,dy=42
+   const w=model.w+dx+(model.routes.some(r=>r.port&&r.role==='out')?-55:16)
+   const wires=paths(),positions=new Map()
+   let art='',h=model.h+dy+10
+   for(const route of model.routes){
+     const {n}=route
+     for(const line of route.lines)if(!line.implicit||showBody)wires.line(n,...line)
+     for(const [x,y] of route.dots)wires.dot(n,x,y)
+     for(const f of route.flags||[]){
+       if(f.implicit&&!showBody)continue
+       const {d,named,depth}=route.symbol
+       art+=net(n,move(f.x,f.y,'<path d="'+d+'"/>'+(named?text(0,f.dy*(depth+8)+4,n,12):'')))
+     }
+     if(!route.flags&&!route.port&&route.lines.length){
+       const [x,y,u,b]=route.lines.reduce((l,r)=>Math.abs(l[2]-l[0])>Math.abs(r[2]-r[0])?l:r)
+       if(Math.abs(x-u)>40)art+=net(n,text((x+u)/2,y-7,netCaption(n.split('/').pop(),7),13))
+       else if(route.lines.every(a=>a[0]===a[2])) {
+         const ys=route.lines.flatMap(a=>[a[1],a[3]])
+         art+=net(n,text(x+8,(Math.min(...ys)+Math.max(...ys))/2,netCaption(n.split('/').pop(),7),14,'start'))
+       }
+     }
+   }
+   for(const c of model.cells){
+     const {p,x,y}=c
+     positions.set(p.id,{x:x+dx,y:y+dy})
+     const types=partPaths(p)
+     let d=types[p.t]||'M0 -32V-20L18 0L0 20L-18 0L0 -20M0 20V32'
+     if(p.n.length===4&&(!c.pins[3]?.implicit||showBody))d+='M'+(p.t==='M'?-7:'EG'.includes(p.t)?18:0)+' 0H32'+('MQ'.includes(p.t)?'':'M-32 0H-18')
+     let shape='<path d="'+d+'"/>'
+     if('VI'.includes(p.t))shape+='<circle r="20"/>'
+     if(p.t==='Q'&&/^(npn|pnp)$/i.test(p.v))shape+='<path style="fill:currentColor" d="'+(/^pnp$/i.test(p.v)?'M-12 10L-2 12L-8 19Z':'M0 21L-10 18L-4 11Z')+'"/>'
+     if('EG'.includes(p.t))shape+=text(-25,-6,'+',12)+text(25,-6,'−',12)+text(-8,-19,'+',12)+text(-8,28,'−',12)
+     const pinLabels='MQJ'.includes(p.t)?
+       text(-6,c.flip?31:-24,p.t==='Q'?'C':'D',11,'end')+text(-6,c.flip?-24:31,p.t==='Q'?'E':'S',11,'end')+
+       text(-29,-6,p.t==='Q'?'B':'G',11,'start'):''
+     art+=move(x,y,'<g class="part" data-part="'+esc(p.id)+'"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><rect x="-22" y="-24" width="44" height="48" fill="transparent"/>'+
+       '<g transform="'+(c.horizontal?'rotate(-90) ':'')+'scale(1 '+(c.flip?-1:1)+')">'+shape+'</g>'+pinLabels+
+       text(14,-10,netCaption(p.id.split('@')[0],9),16,'start')+
+       ('MQJ'.includes(p.t)?'':text(15,19,netCaption(p.v,9),13,'start'))+'</g>')
+   }
+   // Each formal keeps its binding even when two formals share one net.
+   const used=new Set()
+   for(const pin of pins){
+     const route=model.wires.get(pin.n),port=route?.port,edge=(pin.side<0?0:w)-dx
+     if(port&&!used.has(pin.n)){
+       pin.y=port.y+dy;used.add(pin.n)
+       wires.line(pin.n,port.x,port.y,edge,port.y)
+     }else{
+       h+=32;pin.y=h-9
+       // A repeated binding uses matching named continuations on both ends.
+       if(port)art+=net(pin.n,text(port.x,port.y-7,netCaption(pin.n,9),13,pin.side<0?'start':'end'))
+       if(route)wires.line(pin.n,edge,pin.y-dy,edge-pin.side*74,pin.y-dy)
+       art+=net(pin.n,text(edge-pin.side*80,pin.y-dy+4,route?netCaption(pin.n,12):'unused',13,pin.side<0?'start':'end'))
+     }
+   }
+   return {w,h,pins,positions,html:move(dx,dy,wires.html()+art)}
+ }
+ // Levelize by actual drivers. Each inter-column channel gets a separate
+ // vertical lane per net. A net spanning several channels has one return
+ // track below the frames. Nothing crosses an unrelated instance boundary.
+ function compose(parent,boundary){
+   const top=parent===node
+   const children=instancePorts(parent)
+   const boxes=children.map(a=>({...block(a),child:a.child}))
+   if(parent.own.length){
+     // Expose only the primitive cards written here, keeping wires shared
+     // with sibling calls and parent formals connected to the outer router.
+     const own={...parent,flat:parent.own,children:[]}
+     const local=new Set(parent.own.flatMap(p=>p.n))
+     const connected=new Map()
+     for(const p of boundary)connected.set(p.n,p.side)
+     for(const a of children){
+       for(const p of a.left)if(!connected.has(p.n))connected.set(p.n,1)
+       for(const p of a.right)connected.set(p.n,-1)
+     }
+     const pins=[...connected].filter(([n])=>local.has(n)&&!railSide(n)).map(([n,side])=>({n,side}))
+     const p=byId.get(own.own[0].id)
+     const pin=pins[0],rail=p.n.find(n=>railSide(n)===1)
+     if(own.own.length===1&&'RLC'.includes(p.t)&&rail&&pins.length===1&&pin.side===-1&&
+       boundary.some(t=>t.n===pin.n&&t.side===1)){
+       // A direct shunt shares the adjacent output. The signal continues
+       // across its tap, rather than looping around its device box.
+       const {n}=pin,mark=railSymbols(nets)(rail)
+       const w=166,h=224,x=62,y=121
+       const art=net(n,'<path d="M0 59H166M62 59V89"/>'+dot(62,59))+
+         move(x,y,'<g class="part" data-part="'+esc(p.id)+'"><title>'+esc([p.id,...p.n,p.v].join(' '))+'</title><path d="'+passivePath[p.t]+'"/>'+text(26,-5,netCaption(p.id.split('@')[0],8),16,'start')+text(26,15,netCaption(p.v,9),14,'start')+'</g>')+
+         net(rail,'<path d="M62 153V181"/>'+move(62,181,'<path d="'+mark.d+'"/>'+(mark.named?text(0,mark.depth+16,rail,13):'')))
+       boxes.push({w,h,pins:[{n,side:-1,y:59},{n,side:1,y:59}],positions:new Map([[p.id,{x,y}]]),html:art,through:n})
+     }else boxes.push(logic(own,pins)||devices(own,pins))
+   }
+   const producers=new Map()
+   for(const b of boxes)for(const p of b.pins)if(p.side===1&&p.n!==b.through)producers.set(p.n,b)
+   const remaining=new Set(boxes),cols=[]
+   while(remaining.size){
+     const col=[...remaining].filter(b=>!b.pins.some(p=>p.side<0&&remaining.has(producers.get(p.n))))
+     if(!col.length)col.push(...remaining)
+     cols.push(col)
+     for(const b of col)remaining.delete(b)
+   }
+   const channels=Array.from({length:cols.length+1},()=>new Map())
+   const netsHere=new Map(),positions=new Map(),wires=paths()
+   function tap(n,i,p){
+     const gap=channels[i]
+     if(!gap.has(n)){
+       const item={i,pins:[]}
+       gap.set(n,item)
+       if(!netsHere.has(n))netsHere.set(n,[])
+       netsHere.get(n).push(item)
+     }
+     gap.get(n).pins.push(p)
+   }
+   const height=col=>col.reduce((h,b)=>h+b.h+32,-32)
+   const maxH=Math.max(...cols.map(height))
+   let h=0
+   for(const [i,col] of cols.entries()){
+     let y=(top?24:82)+(maxH-height(col))/2
+     for(const b of col){
+       // Keep bindings attached to their formal names when landing a
+       // feed-through below the neighboring direct connection.
+       const left=b.pins.filter(p=>p.side===-1)
+       if(b.child&&!b.symbol&&!open.has(b.child)&&left.length>1&&left.every(p=>netsHere.has(p.n))){
+         const sourceY=p=>channels[i].get(p.n)?.pins[0].y??Infinity
+         const ys=left.map(p=>p.y)
+         left.sort((a,b)=>sourceY(a)-sourceY(b)).forEach((p,k)=>p.y=ys[k])
+         b.html=frame(b.child,{...b,html:''},false).html
+       }
+       // Preserve a direct straight run from the preceding output.
+       const align=b.pins.filter(p=>p.side<0).map(p=>{
+         const source=channels[i].get(p.n)?.pins.find(q=>q.side===1)
+         return source?source.y-p.y:null
+       }).find(t=>t!==null&&t>=(top?24:50)&&(b===col[0]||t>=y))
+       if(align!==undefined)y=align
+       // Stagger different signals meeting the same channel. Collinear
+       // wires in opposite directions could otherwise look connected.
+       const clash=p=>p.side<0&&[...channels[i]].some(([n,g])=>n!==p.n&&g.pins.some(t=>Math.abs(t.y-y-p.y)<13))
+       if(b.child&&!b.symbol&&!open.has(b.child)){
+         // Move the conflicting input within its frame first. Keep the
+         // other pins, especially aligned source/destination pairs, fixed.
+         for(const p of left)if(clash(p)){
+           const next=[15,-15,30,-30].map(d=>p.y+d).find(t=>
+             t>=59&&t<=b.h-12&&left.every(q=>q===p||Math.abs(q.y-t)>=27)&&!clash({...p,y:t}))
+           if(next!==undefined){p.y=next;b.html=frame(b.child,{...b,html:''},false).html}
+         }
+       }
+       while(b.pins.some(clash))y+=15
+       b.y=y;h=Math.max(h,y+b.h)
+       for(const p of b.pins)tap(p.n,i+(p.side===1?1:0),{b,side:p.side,y:p.y+y})
+       y+=b.h+32
+     }
+   }
+   const across=new Map()
+   for(const side of [-1,1]){
+     const i=side===-1?0:cols.length
+     const all=boundary.filter(p=>p.side===side)
+     for(const p of all){
+       const here=channels[i].get(p.n)
+       const other=netsHere.get(p.n)?.[0]
+       let y=here?.pins[0].y??other?.pins[0].y??h+24
+       if(!here&&other){
+         // Lead a long external port directly in above or below the
+         // intervening columns, with no return bend at the boundary.
+         const blockers=cols.slice(Math.min(i,other.i),Math.max(i,other.i)).flat()
+         const upper=Math.min(...blockers.map(b=>b.y))-34
+         const lower=Math.max(...blockers.map(b=>b.y+b.h))+34
+         const occupied=t=>[...across.values()].some(y=>Math.abs(t-y)<28)||all.some(q=>Math.abs(q.y-t)<27)||
+           [...channels[i]].some(([n,g])=>n!==p.n&&g.pins.some(u=>Math.abs(u.y-t)<14))
+         y=side>0&&upper>=46&&!occupied(upper)?upper:lower
+         while(occupied(y))y+=32
+         across.set(p.n,y)
+       }
+       while(all.some(q=>Math.abs(q.y-y)<27)||[...channels[i]].some(([n,g])=>n!==p.n&&g.pins.some(t=>Math.abs(t.y-y)<14)))y+=28
+       p.y=y;h=Math.max(h,y+18)
+       if(other)tap(p.n,i,{side:-side,y})
+     }
+   }
+   let x=top?10:62
+   for(const [i,gap] of channels.entries()){
+     // Reserve label gutters only on sides that have a signal stub.
+     const stub=side=>[...gap].some(([n,g])=>netsHere.get(n).length===1&&g.pins.length===1&&g.pins[0].side===side)
+     if(stub(1))x+=76
+     else if(top&&i&&i!==cols.length)x+=38
+     for(const g of gap.values()){x+=19;g.x=x}
+     x+=19
+     if(i===cols.length)break
+     if(stub(-1))x+=76
+     const col=cols[i],width=Math.max(...col.map(b=>b.w))
+     for(const b of col)b.x=x+(width-b.w)/2
+     x+=width
+   }
+   const w=x+(top?10:62)
+   let titles='',html='',mini=''
+   const edge=p=>p.b?p.b.x+(p.side===1?p.b.w:0):p.side===1?0:w
+   for(const [n,ch] of netsHere){
+     let track
+     if(ch.length>1&&!boxes.some(b=>b.through===n&&ch.length===2)){
+       const first=Math.min(...ch.map(g=>g.i)),last=Math.max(...ch.map(g=>g.i))
+       const floor=Math.max(...cols.slice(first,last).flatMap(col=>col.map(b=>b.y+b.h)))+30
+       const source=ch.flatMap(g=>g.pins).find(p=>p.side===1&&p.y>=floor&&
+         ch.every(g=>[...channels[g.i]].every(([k,a])=>k===n||a.pins.every(t=>Math.abs(t.y-p.y)>=16))))
+       track=across.get(n)??source?.y??(h+=38)
+       const l=Math.min(...ch.map(c=>c.x)),r=Math.max(...ch.map(c=>c.x))
+       wires.line(n,l,track,r,track)
+       if(!across.has(n))titles+=net(n,text((l+r)/2,track-7,netCaption(top?n:n.split('/').pop(),12),14))
+       for(const g of ch)if(g.x>l&&g.x<r)wires.dot(n,g.x,track)
+     }
+     for(const g of ch){
+       const {x,pins}=g
+       if(!track&&pins.length===1){
+         const p=pins[0],t=edge(p)
+         wires.line(n,t,p.y,t+10*p.side,p.y)
+         titles+=net(n,netLabel(n,t+47*p.side,p.y,p.side,74))
+         continue
+       }
+       const lo=Math.min(track||Infinity,...pins.map(p=>p.y)),hi=Math.max(track||0,...pins.map(p=>p.y))
+       if(lo===hi&&pins.length===2&&pins[0].side!==pins[1].side){
+         wires.line(n,edge(pins[0]),lo,edge(pins[1]),lo)
+       }else{
+         wires.line(n,x,lo,x,hi)
+         for(const p of pins){
+           wires.line(n,edge(p),p.y,x,p.y)
+           if(p.y>lo&&p.y<hi||lo!==hi&&pins.some(q=>q!==p&&q.y===p.y))wires.dot(n,x,p.y)
+         }
+       }
+       if(!track&&pins.every(p=>p.b)){
+         const p=pins.find(p=>p.side===1)||pins[0]
+         const span=Math.abs(edge(p)-x)
+         if(span>44)titles+=net(n,text((edge(p)+x)/2,p.y-8,netCaption(top?n:n.split('/').pop(),Math.floor((span-6)/9)),14))
+       }
+     }
+   }
+   for(const b of boxes){
+     html+=move(b.x,b.y,b.html)
+     mini+='<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" fill="#759bae"/>'
+     for(const [id,pos] of b.positions)positions.set(id,{x:b.x+pos.x,y:b.y+pos.y})
+   }
+   return {w,h:h+24,positions,mini,html:wires.html()+html+titles,pins:boundary,blocks:true,inside:true}
+ }
+ return {...compose(node,[]),gates}
+}
+
+function instancePorts(node){
+ const children=node.children,rails=/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/
+ return children.map((child,i)=>{
    const outputs=new Set()
    if(logicMode){
      const ids=new Set(child.flat.map(c=>c.id))
@@ -3951,6 +4438,10 @@ function drawInstances(node){
    
    return a
  })
+}
+function drawInstances(node){
+ blockMode=true
+ const children=node.children,pos=new Map,terminals=new Map,sorted=instancePorts(node)
  let links='',labels='',rects='',tracks=0
  const rows=Math.max(2,...sorted.map(a=>Math.max(a.left.length,a.right.length)))
  const cy0=125+rows*24,half=rows*24+34,bottom=cy0+half
@@ -3987,12 +4478,13 @@ function drawInstances(node){
       labels+=label(n,p.x+p.side*47,p.y,p.side)
    }
  }
- layout=rippleView(sorted,pos)||connectedInstances(sorted,{text,wire,label})||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
+ const open=unfolded.get(node)
+ layout=open?.size||node.own.length?insideDrawing(node,open||new Set()):rippleView(sorted,pos)||connectedInstances(sorted,{text,wire,label})||{positions:pos,w:sorted.length*383+19,h:bottom+tracks*48+82,html:links+rects+labels,blocks:true}
  svg.innerHTML=layout.html;plane.hidden=true
  $('#toggleView').value='blocks'
  $('#regions').hidden=true;$('#hierarchy').hidden=true;$('#summary').hidden=false
- $('#summary').textContent=layout.mini?children.length+'-bit'+' · '+parts.length+' devices · Open a block to inspect it.':children.length+' instances · '+parts.length+' devices. Open a block to inspect it. Supply rails are implicit.'
- $('footer span').textContent='Double-click a block to enter. Back restores the previous view.'
+ $('#summary').textContent=layout.inside?'Right-click a block to show or hide its contents. Double-click to enter.':layout.mini?children.length+'-bit'+' · '+parts.length+' devices · Open a block to inspect it.':children.length+' instances · '+parts.length+' devices. Open a block to inspect it. Supply rails are implicit.'
+ $('footer span').textContent='Right-click a block to show inside. Double-click to enter. Back restores the previous view.'
  map.setAttribute('viewBox','0 0 '+layout.w+' '+layout.h)
  map.innerHTML=(layout.mini||layout.overview||sorted.map(a=>'<rect x="'+(a.x-99)+'" y="'+(cy0-half)+'" width="198" height="'+half*2+'" fill="#759bae"/>').join(''))+'<rect id="window" stroke="#00776e" fill="#10c4a033" stroke-width="2" vector-effect="non-scaling-stroke"/>'
  select(null);setLogicPanel(logicMode);fit()
@@ -5998,7 +6490,7 @@ function paintSelection(selected,group){
  const {kind,key}=selected||{}
  const ids=new Set(group.map(p=>compact?reduction.lookup.get(p.id)?.id:p.id)),ns=new Set(kind==='stage'?[]:kind==='net'||kind==='bus'?selectionKeys(selected):group.flatMap(p=>p.n))
  for(let el of svg.querySelectorAll('[data-part]')){
-  el.classList.toggle('lit',ids.has(el.dataset.part))
+  el.classList.toggle('lit',ids.has(el.dataset.part)||!!layout.gates?.get(el.dataset.part)?.members.some(p=>ids.has(p.id)))
   el.classList.toggle('focused',kind==='part'&&key===el.dataset.part)
  }
  for(let el of svg.querySelectorAll('[data-net]'))el.classList.toggle('selected',ns.has(el.dataset.net))
@@ -6082,6 +6574,7 @@ function select(kind,key,follow=true,keys){
    const members=kind==='bus'?reduction.netMembers:nets
    group=[...new Set(keys.flatMap(n=>members.get(n)))]
  }
+ if(kind==='insideGate')group=layout.gates.get(key).members
  if(kind==='instance')group=hierarchy.nodes.get(key).flat.map(r=>byId.get(r.id))
  if(kind==='block')group=atlas[+key].list
  if(compact||layout.full)schedulePaint()
@@ -6471,6 +6964,7 @@ function currentMark(){
  let ids=[],wires=[],label=key
  if(kind==='net')wires=[key]
  else if(kind==='part')ids=[key]
+ else if(kind==='insideGate'){ids=group.map(p=>p.id);label=layout.gates.get(key).caption}
  else if(kind==='bank'){
    const bank=reduction.lookup.get(key)
    if(!bank)return null
@@ -6699,7 +7193,7 @@ function markShortcut(e){
  const [kind,key]=hit
  const displayed=compact&&kind==='net'&&(svg.contains(e.target)||el?.hasAttribute('data-bus'))
  if(e.altKey){
-   select(displayed?'bus':kind,key,false)
+   select(displayed?'bus':kind==='part'&&el?.classList.contains('gate')&&layout.gates?.has(key)?'insideGate':kind,key,false)
    toggleMark(currentMark(),kind==='net'&&!code.contains(e.target))
  }else{
    // A source token can be internal to a collapsed gate. Resolve the
@@ -7094,6 +7588,7 @@ function inspect(){
  if(compact){$('#inspect').innerHTML=bankInspector();markControl();return}
  let s=''
  if(!selected&&blockMode)s='<small>Double-click an instance to open it. Blue means logic 1 outside traces.</small>'
+ else if(selected?.kind==='insideGate')s=gateInfo()
  else if(selected?.kind==='instance')s='<b>'+esc(selected.key)+'</b><small>'+esc(hierarchy.nodes.get(selected.key).def.name)+' · '+group.length+' devices</small><button id="openChild">Open instance</button>'
  else if(!selected)s=''
  else if(selected.kind==='block')s='<b>'+esc(atlas[+selected.key].name)+'</b><small>'+group.length+' highlighted</small><button id="zoomBlock">Zoom to group</button><button id="firstDevice">First device</button>'
@@ -7112,7 +7607,7 @@ function inspect(){
    const n=selected.kind==='net'?large.view?.nets[selected.key]:null
    s='<button id="followLarge">Follow'+(n?' · '+units(n)+' pins':'')+'</button>'+s
  }
- renderInspector(s+(selected?'<button class="push" id="clear" aria-label="Clear selection">×</button>':''))
+ renderInspector(s+(selected&&selected.kind!=='insideGate'?'<button class="push" id="clear" aria-label="Clear selection">×</button>':''))
  if(large&&deck?.indexed)for(const e of $('#inspect').querySelectorAll('b,button'))e.title=e.textContent
  markControl()
 }
@@ -7128,6 +7623,7 @@ function reveal(){
 }
 function updateViewControls(){
  bulkButton.hidden=!layout.hasBulk
+ $('#collapseInside').hidden=!blockMode||!unfolded.get(scope)?.size
  $('#logicShortcut').hidden=!logicMode||compact||!!blockMode||$('#toggleView').hidden
 }
 function draw(){
@@ -7243,7 +7739,7 @@ new ResizeObserver(()=>{if(layout){if(waves&&rc&&!wPane.hidden&&Math.abs(waves.l
 // A gate inferred from a flat deck has no instance. Show its actual members
 // in the same expandable physical view used for isolated nets.
 function diveComponent(key){
- const bank=compact&&reduction.lookup.get(key)
+ const bank=layout.gates?.get(key)||(compact&&reduction.lookup.get(key))
  if(!bank||bank.members.length===1){
    const id=bank?bank.members[0].id:key,p=byId.get(id)
    if(!p)return
@@ -7352,6 +7848,7 @@ document.onclick=e=>{
  const el=e.target.closest('[data-net],[data-part]')
  if(el){
   const kind=el.hasAttribute('data-net')?'net':'part'
+  if(el.classList.contains('gate')&&layout.gates?.has(el.dataset.part))return select('insideGate',el.dataset.part,false)
   select(kind,el.dataset[kind],!svg.contains(el)&&!(kind==='net'&&el.closest('#inspect')))
  }
  if(e.target.id==='clear')select(null)
@@ -7408,7 +7905,16 @@ $('#returnFlat').onclick=()=>{
   layer.hidden=true
   stage.focus({preventScroll:true})
  }
- function openMenu(x,y){
+ const inside=$('#insideAction')
+ function openMenu(x,y,path){
+  const target=blockMode&&hierarchy?.nodes.get(path)
+  const node=target&&(target.parent===scope||unfolded.get(scope)?.has(target.parent))?target:null
+  inside.hidden=!node
+  if(node){
+    inside.disabled=!canUnfold(node)
+    inside.textContent=inside.disabled?'Too large to unfold':unfolded.get(scope)?.has(node)?'Hide inside':'Show inside'
+    inside.onclick=()=>toggleInside(node)
+  }else inside.onclick=null
   for(const action of menu.querySelectorAll('[data-action]')){
    const button=$('#'+action.dataset.action)
    action.textContent=button.textContent
@@ -7421,13 +7927,14 @@ $('#returnFlat').onclick=()=>{
  }
  stage.oncontextmenu=e=>{
   e.preventDefault()
-  openMenu(e.clientX,e.clientY)
+  const el=e.target.closest("[data-enter],[data-frame]")
+  openMenu(e.clientX,e.clientY,el?.dataset.enter||el?.dataset.frame)
  }
  stage.onkeydown=e=>{
   if(e.key!=='ContextMenu'&&!(e.shiftKey&&e.key==='F10'))return
   e.preventDefault()
   const r=stage.getBoundingClientRect()
-  openMenu(r.left+r.width/2,r.top+r.height/2)
+  openMenu(r.left+r.width/2,r.top+r.height/2,selected?.kind==="instance"?selected.key:undefined)
  }
  // Chrome emits a second contextmenu on the focused item after the menu key.
  layer.oncontextmenu=e=>{e.preventDefault();if(e.target===layer)closeMenu()}
@@ -8395,7 +8902,7 @@ function canonical(db,kind,key){
  return results[0]
 }
 const marks=()=>Array.from(markItems.values(),({ids,wires,color})=>({ids:ids.slice(),wires:wires.slice(),color}))
-function snapshot(){sync();buffers[language]=input.value;return {format:'SPICE workspace 1',src:raw(),origin,annotations:structuredClone(annotations),marks:marks(),...buffers,language,view:{x:cx,y:cy,z,path:scope?.path||'',mode:rememberScope().mode}}}
+function snapshot(){sync();buffers[language]=input.value;return {format:'SPICE workspace 1',src:raw(),origin,annotations:structuredClone(annotations),marks:marks(),...buffers,language,view:{x:cx,y:cy,z,path:scope?.path||'',mode:rememberScope().mode,...(unfolded.get(scope)?.size?{inside:[...unfolded.get(scope)].map(n=>n.path)}:{})}}}
 function target(db,kind,key){
  const map=kind==='net'?db.signals:kind==='device'?db.devices:kind==='cell'?db.cells:null
  check(map?.has(key),'Unknown '+kind+' '+key)
@@ -8423,7 +8930,16 @@ function restore(s,db=model(s.src),redraw=true){
    load(s.src,'Workspace',v?.mode==='flat'?'flat':'reference')
    check(raw()===s.src,'Could not open this deck')
    if(hierarchy&&v&&hierarchy.nodes.has(v.path)){
-     enterScope(hierarchy.nodes.get(v.path),v.mode)
+     const root=hierarchy.nodes.get(v.path)
+     if(v.mode==='blocks'&&Array.isArray(v.inside)){
+       const open=new Set()
+       for(const path of v.inside){
+         const child=hierarchy.nodes.get(path)
+         if(child&&(child.parent===root||open.has(child.parent))&&canUnfold(child))open.add(child)
+       }
+       unfolded.set(root,open)
+     }
+     enterScope(root,v.mode)
    }
    if(!hierarchy&&['physical','logic','simple','passive','basic'].includes(v?.mode))chooseView(v.mode)
  }
