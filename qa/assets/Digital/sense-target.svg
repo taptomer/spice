@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 428" width="850" height="428" role="img" aria-labelledby="title desc">
+<title id="title">Sense amplifier connectivity target</title>
+<desc id="desc">Abstract transistor groups derived from the eleven MOSFETs of the OpenRAM sense amplifier. The two branches are cross-coupled. Each branch feeds the opposite gates. The first one drives two output inverters. EN controls the two input switches and the common footer.</desc>
+<style>text{font:16px Arial,sans-serif;fill:#10364a}.head{font:bold 18px Arial,sans-serif}.wire{stroke:#235069;stroke-width:2;fill:none;stroke-linejoin:round}.sig{font:bold 15px monospace;fill:#00685f}.cell{stroke:#185c76;stroke-width:1.5;fill:#eaf4fb}.small{font:14px Arial,sans-serif;fill:#27546b}</style>
+<rect width="850" height="428" fill="#fff"/>
+<text x="25" y="28" class="head">Sense amplifier · topology target</text>
+<text x="824" y="28" class="small" text-anchor="end">Original group diagram based on the OpenRAM netlist</text>
+<g class="wire">
+<path d="M54 110H75M54 275H75M182 110H293M182 275H293M407 110H565M407 275H488V238L231 148V110"/>
+<path d="M455 110V148L231 238V275" stroke="white" stroke-width="10"/>
+<path d="M455 110V148L231 238V275M350 73V57M350 238V222M350 147V163H412 M429 163H536V351H422M350 312V351H384M422 351H384M422 351V364M422 396V405M625 110H701M761 110H798"/>
+</g>
+<g fill="#235069"><circle cx="231" cy="110" r="4"/><circle cx="231" cy="275" r="4"/><circle cx="455" cy="110" r="4"/><circle cx="422" cy="351" r="4"/></g>
+<g class="cell"><rect x="75" y="83" width="107" height="54" rx="5"/><rect x="75" y="248" width="107" height="54" rx="5"/><rect x="293" y="73" width="114" height="74" rx="5"/><rect x="293" y="238" width="114" height="74" rx="5"/><rect x="377" y="364" width="90" height="32" rx="5"/>
+<path d="M565 87V133L614 110Z M701 87V133L750 110Z"/><circle cx="619" cy="110" r="6"/><circle cx="755" cy="110" r="6"/></g>
+<g text-anchor="middle">
+<text class="sig" x="36" y="115">BR</text><text class="sig" x="36" y="280">BL</text>
+<text x="128" y="105">M_6</text><text x="128" y="125" class="small">EN · PMOS</text>
+<text x="128" y="270">M_5</text><text x="128" y="290" class="small">EN · PMOS</text>
+<text x="350" y="62" class="sig" style="paint-order:stroke;stroke:white;stroke-width:5">VDD</text>
+<text x="350" y="228" class="sig" style="paint-order:stroke;stroke:white;stroke-width:5">VDD</text>
+<text x="350" y="94">M_1 · M_2</text><text x="350" y="115" class="small">inverting</text><text x="350" y="132" class="small">branch</text>
+<text x="350" y="259">M_3 · M_8</text><text x="350" y="280" class="small">inverting</text><text x="350" y="297" class="small">branch</text>
+<text x="270" y="101" class="small">gates</text><text x="270" y="266" class="small">gates</text>
+<text x="455" y="100" class="sig">DINT</text><text x="461" y="265" class="sig">NET_1</text>
+<text x="466" y="342" class="sig">NET_2</text><text x="422" y="386">M_7 · EN</text><text x="422" y="419" class="sig">GND</text>
+<text x="590" y="155" class="small">M_9 · M_10</text><text x="730" y="155" class="small">M_11 · M_12</text>
+<text x="665" y="97" class="sig">DOUT_BAR</text><text x="818" y="115" class="sig">DOUT</text>
+</g>
+<text x="565" y="218" class="head">Read path</text><text x="565" y="245">Two inverters buffer DINT.</text>
+<text x="565" y="281" class="head">Shared enable</text><text x="565" y="308">EN drives both PMOS switches</text><text x="565" y="331">and the NMOS footer.</text>
+<text x="24" y="381" class="small">The crossing has no junction.</text><text x="24" y="404" class="small">Body ties and buffer rails are implicit.</text>
+</svg>

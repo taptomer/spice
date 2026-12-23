@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Renderer QA · SPICE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#142e41;font:15px/1.5 'Segoe UI',sans-serif}header,nav,main,footer{padding:18px 3vw}header,nav,.row,.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}header{background:#102c40;color:white}header b{font-size:20px;letter-spacing:-.5px}header span{color:#bed4e4;font-size:13px}header i{width:10px;height:10px;background:#7ed6b0;border-radius:20px}header strong{margin-left:auto;font-size:13px;font-weight:500}button,a{font:inherit;color:#006b66;cursor:pointer}button{background:white;border:1px solid #cedbe3;border-radius:6px;padding:6px 12px}button[aria-pressed=true]{background:#115a62;color:white;border-color:#115a62}button:hover{box-shadow:0 0 0 2px #37a7ac}nav{background:white;border-bottom:1px solid #d8e3e7;gap:7px}nav span{margin-left:auto;color:#4a6379}main{display:grid;grid-template-columns:250px 1fr;gap:24px}aside{display:grid;align-content:start;gap:6px}aside button{text-align:left;padding:11px 12px;display:grid;gap:4px;font-weight:600;line-height:1.3}small{font-size:12px;font-weight:500}aside small{color:#687c8c}aside [aria-pressed=true] small{color:#d8f0ef}article{min-width:0}h1{margin:0;font-weight:650;letter-spacing:-.7px;font-size:28px}.status{background:#fbecd1;color:#744518;border-radius:4px;padding:4px 9px;font-size:13px;font-weight:600}.pass{background:#cff3e2;color:#09523f}.error{background:#fbe0de;color:#983c31}p{margin:8px 0 15px;color:#415969}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}.card{padding:0;display:flex;flex-direction:column;overflow:hidden;align-items:stretch;color:#153b53;text-align:left}.card b{border-bottom:1px solid #dae3e9;padding:12px}.card b span{float:right;font-weight:400}.card img,.empty{width:100%;height:clamp(225px,31vh,405px);object-fit:contain}.empty{display:grid;place-content:center;color:#587384;background:repeating-linear-gradient(135deg,#f9fbfd,#f9fbfd 9px,#f3f7fa 9px,#f3f7fa 10px);text-align:center;padding:15px}.details{border-left:3px solid #28858c;background:white;padding:12px 16px;margin-top:10px;border-radius:0 6px 6px 0}.details p{margin:4px 0}.actions{font-size:14px;gap:18px}dialog{width:97vw;max-width:none;height:96vh;max-height:none;border:0;padding:10px;border-radius:8px;color:inherit}dialog::backdrop{background:#071925cf}dialog div{height:calc(100% - 48px);overflow:auto}dialog img{width:100%;height:100%;object-fit:contain;cursor:zoom-in}dialog img.zoom{width:190%;height:auto;cursor:zoom-out}dialog button{float:right}dialog h3{margin:4px 0 12px}footer{font-size:13px;color:#516879} @media(max-width:1100px){main{grid-template-columns:205px 1fr}.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:1/-1}}@media(max-width:720px){main{display:block}aside{display:flex;overflow:auto;margin-bottom:15px}aside button{min-width:180px}.cards{display:block}.card{width:100%;margin-bottom:10px}nav span{margin:0}}
+</style>
+<header><b>SPICE &nbsp; / &nbsp; Renderer QA</b><span>Web benchmarks</span><strong id="time">Waiting for data</strong><i></i></header>
+<nav id="filters"></nav><main><aside id="cases"></aside><article id="view"></article></main>
+<footer>Checks for posted results every 30 seconds. Screenshots show test builds. The main viewer has its own release cycle. Select any image to enlarge. Target drawings describe intended organization and can omit device details. Source files define the connections.<br>Sources and licenses · <a href="licenses/ALIGN.txt">ALIGN</a> · <a href="licenses/SkyWater.txt">SkyWater PDK Authors, 2020</a> · <a href="licenses/OpenRAM.txt">OpenRAM</a></footer>
+<dialog><button onclick="this.parentElement.close()">Close ×</button><h3></h3><div><img alt="Expanded comparison" onclick="this.classList.toggle('zoom')"></div></dialog>
+<script>
+let active=location.hash.slice(1),filter='All',rows=[],stamp
+const $=s=>document.querySelector(s)
+const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);e.textContent=text||'';parent.append(e);if(cls)e.className=cls;return e}
+const key=x=>x.family+'-'+x.id
+function render(){
+const nav=$('nav'),side=$('aside'),view=$('article');for(const e of [nav,side,view])e.replaceChildren()
+const list=rows.filter(r=>filter==='All'||r.family===filter)
+const x=list.find(r=>key(r)===active)||list[0]
+if(x)active=key(x)
+for(const f of ['All',...new Set(rows.map(r=>r.family))]){
+ const b=el('button',f+'  '+rows.filter(t=>f==='All'||t.family===f).length,nav)
+ b.setAttribute('aria-pressed',f===filter);b.onclick=()=>{filter=f;render()}
+}
+el('span',rows.filter(r=>r.before).length+' baselines  ·  '+rows.filter(r=>r.after).length+' retests  ·  '+rows.filter(r=>r.target).length+' visual targets',nav)
+for(const row of list){
+ const b=el('button',row.name,side);b.setAttribute('aria-pressed',row===x);el('small',row.family+'  /  '+row.status,b)
+ b.onclick=()=>{active=key(row);history.replaceState({},'','#'+active);render()}
+}
+if(!x)return
+const line=el('div','',view,'row');el('h1',x.name,line);el('span',x.status,line,'status '+(/fail|reject|error|crash|blocked/i.test(x.status)?'error':/pass|verified/i.test(x.status)?'pass':''))
+el('p',x.reason,view)
+const links=el('div','',view,'actions')
+for(const [name,ref] of [['Open SPICE file',x.deck],[x.source||'Original source',/^https:\/\//.test(x.url)&&x.url]]){
+ if(ref){const a=el('a',name,links);a.href=ref;a.target='_blank';a.rel='noopener'}else if(name===x.source)el('span',name,links)
+}
+const cards=el('div','',view,'cards')
+for(const [slot,txt,pending] of [['before','Before','Baseline capture pending'],['after','After','Waiting for a retest'],['target','Target','Reference pending']]){
+ const b=el('button','',cards,'card'),title=el('b',txt,b)
+ if(!x[slot]){el('div',pending,b,'empty');b.disabled=true;continue}
+ el('span','↗',title)
+ const im=el('img','',b);im.alt=x.name+' · '+txt;im.src=x[slot]
+ b.onclick=()=>{const d=$('dialog');$('dialog img').className='';$('dialog img').src=im.src;$('dialog h3').textContent=im.alt;d.showModal()}
+}
+for(const [heading,text] of [['QA findings',x.notes],['What to look for',x.targetNote]]){
+ const detail=el('div','',view,'details');el('b',heading,detail);el('p',text||'Inspection pending.',detail)
+}
+}
+window.report=(data,date)=>{if(date===stamp)return;stamp=date;rows=data;$('#time').textContent='Last change · '+new Date(date).toLocaleTimeString();render()}
+function poll(){const s=document.createElement('script');s.src='data.js?t='+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
+poll();setInterval(poll,30000)
+</script></html>
