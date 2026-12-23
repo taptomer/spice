@@ -179,7 +179,7 @@ aside:has(#sourceModes:not([hidden])) #scopeLabel{display:none}
 #viewMenu button:hover,#viewMenu button:focus{color:#005d55;background:#e4f5f2;outline:0}
 #viewMenu button:focus-visible{outline:2px solid #00786a;outline-offset:-2px}
 #dragToggle[aria-pressed=true]{color:white;background:#00766e;border-color:#00625b}
-#stage.moveActive #drawing :is(.instance,.part){cursor:grab}
+#stage.moveActive #drawing :is(.instance,.part,[data-contact],.ioPort,.net:has([data-contact]) text){cursor:grab}
 #viewMenu hr{border:0;border-top:1px solid #dbe5eb;margin:4px}
 #originText{max-height:58vh;overflow:auto;padding:15px;background:#12293b;color:white;line-height:1.7}#originText .here{background:#ffe5a0;color:#12293b}header button{padding:7px 10px}#wavePanel{background:white;margin-top:10px;border:1px solid #cfdee6;border-radius:13px;overflow:hidden;color:#17344c}
 #wavePanel button,#waveToggle{padding:6px 10px;font-size:13px}
@@ -517,6 +517,7 @@ body:not(.toolsOpen) :is(#code button[draggable=true],.goTint[draggable=true]){c
 <div id="viewMenuLayer" hidden>
  <div id="viewMenu" role="menu" aria-label="Schematic actions">
   <button role="menuitem" tabindex="-1" id="insideAction" hidden>Show inside</button>
+  <button role="menuitem" tabindex="-1" hidden id="resetLabel">Reset label placement</button>
   <button role="menuitem" tabindex="-1" hidden id="undoPlace" aria-keyshortcuts="Control+Z">Undo move (Ctrl+Z)</button>
   <button role="menuitem" tabindex="-1" hidden id="resetPlace">Reset placement</button>
   <button role="menuitem" tabindex="-1" id="flatAll" title="Route the entire design on one canvas, across all instances">Flat circuit</button>
@@ -3484,19 +3485,24 @@ function paintWhole({layout,svg,plane,cx,cy,z,group,compact,selected,reduction,w
  }
 }
 function drawingState(){return {layout,svg,plane,cx,cy,z,group,compact,selected,reduction}}
-function railAt(layout,x,y){
- if(!layout?.full||layout.cells.length>120)return
+function terminalAt(layout,x,y){
+ for(const w of layout.routes)if(w.port&&Math.abs(y-w.port.y)<=14&&Math.abs(x-w.port.x+(w.role!=='out'?56:-56))<=56)return {net:w.n,port:true}
+ if(layout.cells.length>120)return
  for(const w of layout.routes)if(w.flags)for(const f of w.flags){
    if(f.implicit&&!showBody)continue
    const {depth,named}=w.symbol,v=(y-f.y)*f.dy,u=Math.abs(x-f.x)
-   if(u<=14&&v>=-4&&v<=depth+4||named&&u<=(f.width||40)/2&&v>=depth&&v<=depth+16)return w.n
+   if(u<=14&&v>=-5&&v<=depth+5||named&&u<=(f.width||40)/2&&v>=depth&&v<=depth+16)return {net:w.n,flag:w.flags.indexOf(f)}
  }
+}
+function railAt(layout,x,y){
+ if(!layout?.full)return
+ const t=terminalAt(layout,x,y)
+ if(t&&!t.port)return t.net
 }
 function hitPlane(e,{layout,svg,cx,cy,z}=drawingState()){
  const b=svg.getBoundingClientRect(),x=cx+(e.clientX-b.left-b.width/2)/z,y=cy+(e.clientY-b.top-b.height/2)/z
- for(const w of layout.routes)if(w.port&&Math.abs(y-w.port.y)<=14&&Math.abs(x-w.port.x+(w.role!=='out'?56:-56))<=56)return ['net',w.n]
- const rail=railAt(layout,x,y)
- if(rail)return ['net',rail]
+ const terminal=terminalAt(layout,x,y)
+ if(terminal)return ['net',terminal.net]
  const radius=Math.min(65,Math.max(28,6/z))
  for(const c of layout.cells)if(Math.abs(c.x-x)<radius&&Math.abs(c.y-y)<radius)return ['part',c.p.id]
  let best=Math.min(38,Math.max(4,5/z)),match
@@ -4267,7 +4273,7 @@ function netLabel(name,x,y,side=0,width=76,size=16){
  const value=netCaption(name,Math.max(4,Math.floor(available/(size*.48))))
  const fit=value.length*size*.7>available?' textLength="'+available+'" lengthAdjust="spacingAndGlyphs"':''
  const marker=side?'<path class="ioPort" style="stroke-linejoin:miter" transform="translate('+(edge+(side<0?-18:0))+' '+y+')" d="'+portShape+'"/>':''
- const hit='<rect class="netHit" x="'+(x-width/2)+'" y="'+(y-14)+'" width="'+width+'" height="28"/>'
+ const hit='<rect class="netHit" '+(side?'data-contact="'+(-side)+' 0" ':'')+'x="'+(x-width/2)+'" y="'+(y-14)+'" width="'+width+'" height="28"/>'
  return hit+marker+'<text x="'+(edge+side*23)+'" y="'+(y+size*.34)+'" text-anchor="'+anchor+'" style="font-size:'+size+'px"'+fit+'>'+esc(value)+'</text>'
 }
 // Detect reciprocal *edges*, even when the remaining pin is driven. A
@@ -4579,7 +4585,7 @@ function logicLayout(r){
    const mark=(n,x,y)=>{
      const {d,named,depth}=symbol(n)
      const caption=named?text(0,railSide(n)*(depth+8)+4,n,12):''
-     return net(n,'<g transform="translate('+x+' '+y+')"><path d="'+d+'" style="fill:none"/><rect x="-14" y="-4" width="28" height="'+(depth+8)+'" style="fill:transparent;stroke:none"/>'+caption+'</g>')
+     return net(n,'<g data-contact="0 '+(-railSide(n))+'" transform="translate('+x+' '+y+')"><path d="'+d+'" style="fill:none"/><rect x="-14" y="-5" width="28" height="'+(depth+10)+'" style="fill:transparent;stroke:none"/>'+caption+'</g>')
    }
    const tools={text,net,label,wire,mark}
    const mix=loadedChain(columns,r,tools)||switchLoad(r,tools)||feedbackDrawing(r,tools)||mixedTracks(columns,r,tools)
@@ -6010,15 +6016,18 @@ function insideDrawing(node,open){
  // is clipped to the same segment as its visible wire.
  function paths(){
    let v='',h='',dots=''
+   const editable=[]
    return {
      line(n,x,y,u,b){
        if(x===u&&y===b)return
        const d='M'+x+' '+y+'L'+u+' '+b
+       editable.push(net(n,'<path d="'+d+'" style="stroke:var(--frame-paper,white);stroke-width:8"/><path d="'+d+'"/><path d="'+d+'" style="stroke:transparent;stroke-width:11"/>'))
        const line=net(n,'<path style="stroke:transparent;stroke-width:11" d="'+d+'"/>'+
          (y===b&&Math.abs(x-u)>10?'<path style="stroke:var(--frame-paper,white);stroke-width:9" d="M'+(Math.min(x,u)+4)+' '+y+'H'+(Math.max(x,u)-4)+'"/>':'')+'<path d="'+d+'"/>')
        if(x===u)v+=line;else h+=line
      },
      dot(n,x,y){dots+=net(n,dot(x,y))},
+     editable:()=>editable.join('')+dots,
      html:()=>v+h+dots
    }
  }
@@ -6124,7 +6133,9 @@ function insideDrawing(node,open){
        labels+=net(pin.n,text(end-39*pin.side,pin.y+18,netCaption(pin.n,8),13))
      }
    }
-   return {w,h,pins,positions,html:move(dx,dy,drawing.html)+wires.html()+labels}
+   const editable=child.children.length&&wired&&!found.some(g=>g.revealed)
+   const art=editable?'<g data-board="gates" data-limit="'+[-dx,32-dy,w-dx,h-dy].join(' ')+'">'+drawing.html+'</g>':drawing.html
+   return {w,h,pins,positions,html:move(dx,dy,art)+wires.html()+labels}
  }
  function devices(child,pins){
    const roles=new Map()
@@ -6375,11 +6386,13 @@ function insideDrawing(node,open){
      }
    }
    for(const b of boxes){
-     html+=move(b.x,b.y,b.html)
+     html+='<g data-box="'+b.w+' '+b.h+'" transform="translate('+b.x+' '+b.y+')">'+b.html+'</g>'
      mini+='<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" fill="#759bae"/>'
      for(const [id,pos] of b.positions)positions.set(id,{x:b.x+pos.x,y:b.y+pos.y})
    }
-   return {w,h:h+24,positions,mini,html:wires.html()+html+titles,pins:boundary,blocks:true,inside:true}
+   const limits=top?'':' data-limit="0 32 '+w+' '+(h+24)+'"'
+   const board='<g data-board="blocks"'+limits+'>'+wires.editable()+html+titles+'</g>'
+   return {w,h:h+24,positions,mini,html:board,pins:boundary,blocks:true,inside:true}
  }
  // Draw the actual formal boundaries of a mixed top definition even
  // when a signal only reaches primitive devices in that definition.
@@ -6874,14 +6887,15 @@ function layoutCircuit(parts){
 
 ;
 function smallRC(parts){const hit=()=>false;
- const net=(k,a,b,d)=>'<g class="net" data-net="'+k+'"><title>'+k+'</title><path d="'+d+'"/><path style="stroke:transparent;stroke-width:18" d="'+d+'"/>'+netLabel(k,a,b+(k==='0'?0:3),0,64,17)+'</g>'
+ // Keep the terminal symbol and caption separate from the fixed tap.
+ const net=(k,x,y,d,mark='')=>'<g class="net" data-net="'+k+'"><title>'+k+'</title><path d="'+d+'"/><path style="stroke:transparent;stroke-width:18" d="'+d+'"/><circle cx="'+x+'" cy="'+(mark?300:100)+'" r="3.4" style="fill:currentColor;stroke:none"/><g data-contact="0 '+(mark?-1:1)+'" transform="translate('+x+' '+y+')">'+mark+netLabel(k,0,mark?48:-14,0,64,17)+'</g></g>'
  const sym={R:'M-40 0L-32 -13L-16 13L0 -13L16 13L32 -13L40 0',C:'M-40 0H-7M-7 -25V25M7 -25V25M7 0H40',L:'M-40 0'+ 'a10 12 0 0 1 20 0'.repeat(4),V:'M-40 0H-30M30 0H40M-20 0H-8M-14 -6V6M14 -6V6',I:'M-40 0H-30M30 0H40M-16 0H16L6 -9M16 0L6 9'}
  const part=(p,a,b,vertical=false)=>{
  let dx=vertical?46:0,dy=vertical?-4:-32
  return '<g data-part="'+p.id+'" class="part '+(hit(p)?'lit':'')+'" transform="translate('+a+' '+b+')"><g transform="rotate('+(vertical?90:0)+')">'+('VI'.includes(p.t)?'<circle r="30"/>':'')+'<path d="'+sym[p.t]+'"/></g><g text-anchor="'+(vertical?'start':'middle')+'"><text x="'+dx+'" y="'+dy+'">'+p.id+'</text><text style="font-size:15px;font-weight:400" x="'+dx+'" y="'+(vertical?19:40)+'">'+esc(p.v)+'</text></g></g>'
  }
  const by=t=>parts.find(p=>p.t===t)
- const html=net('IN',150,52,'M150 69V165M150 100H310M146 100h8')+net('OUT',550,52,'M550 69V165M550 100H390M546 100h8')+net('0',350,362,'M150 245V300H550V245M350 300V314M330 314H370M337 322H363M344 330H356')+part(by('V'),150,205,true)+part(by('R'),350,100)+part(by('C'),550,205,true)
+ const html=net('IN',150,69,'M150 69V165M150 100H310')+net('OUT',550,69,'M550 69V165M550 100H390')+net('0',350,314,'M150 245V300H550V245M350 300V314','<path d="M-20 0H20M-13 8H13M-6 16H6"/><rect x="-20" y="-3" width="40" height="23" style="fill:transparent;stroke:none"/>')+part(by('V'),150,205,true)+part(by('R'),350,100)+part(by('C'),550,205,true)
 return {html,w:740,h:390,positions:new Map(parts.map(p=>[p.id,({V:{x:150,y:205},R:{x:350,y:100},C:{x:550,y:205}})[p.t]]))}}
 ;
 function readAnnotations(source,parts){
@@ -9671,7 +9685,7 @@ function updateViewControls(){
 const placements=new WeakMap()
 let placing=null
 function placementKey(){
- return [scope?.path||'',layout.full?(layout.flat?'flat':compact?'reduced':'physical'):layout.blocks?'blocks':layout.logic?reduction?.primitive?'basic':'logic':'rc',layout.w,layout.h].join('|')
+ return [scope?.path||'',layout.inside?JSON.stringify([...(unfolded.get(scope)||[])].map(n=>n.path).sort()):'',layout.full?(layout.flat?'flat':compact?'reduced':'physical'):layout.blocks?'blocks':layout.logic?reduction?.primitive?'basic':'logic':'rc',layout.w,layout.h].join('|')
 }
 function movedPlacement(){
  if(!markOwner||large||!(layout.full||layout.blocks||layout.logic||rc))return
@@ -9703,17 +9717,135 @@ function placeSegments(d){
  }
  return list
 }
+// Labels retain their original parent and event mapping. SVG dx/dy is
+// independent of the parent transform used for automatic wire captions.
+const placementLabels='.instance[data-enter] text,.net[data-net] text'
+function placementBox(el){
+ const a=el.getBBox(),m=svg.getScreenCTM().inverse().multiply(el.getScreenCTM())
+ return [a.x+m.e,a.y+m.f,a.x+a.width+m.e,a.y+a.height+m.f].map(Math.round)
+}
+function leaders(active){
+ let group=svg.querySelector(':scope > .dragLeaders')
+ if(!layout.blocks)return
+ const moved=svg.querySelectorAll('text[data-offset]')
+ if(!moved.length){group?.remove();return}
+ if(!group){
+   group=document.createElementNS(svg.namespaceURI,'g')
+   group.setAttribute('class','dragLeaders')
+   group.style.pointerEvents='none'
+   svg.append(group)
+ }
+ let d=''
+ for(const el of moved){
+   const [l,t,r,b]=placementBox(el),x=(l+r)/2,y=(t+b)/2
+   const px=x-Number(el.getAttribute('dx')),py=y-Number(el.getAttribute('dy'))
+   let u=px,v=py
+   const ins=el.closest('.instance'),net=el.closest('.net')
+   if(ins){
+     const [i,j,k,h]=placementBox(ins.querySelector('rect,.logicBody'))
+     if(el.style.textAnchor==='start'||el.style.textAnchor==='end'){
+       u=el.style.textAnchor==='start'?i:k
+       v=Math.round(Number(el.getAttribute('y'))-5+el.getScreenCTM().f/svg.getScreenCTM().d-svg.getScreenCTM().f/svg.getScreenCTM().d)
+     }else{
+       u=(i+k)/2;v=py>(j+h)/2?h:j
+     }
+   }else if(net){
+     const port=net.querySelector('.ioPort')
+     if(port){
+       const [i,j,k,h]=placementBox(port)
+       u=(i+k)/2;v=(j+h)/2
+     }else{
+       let best=Infinity
+       for(const g of svg.querySelectorAll('.net[data-net]'))if(g.dataset.net===net.dataset.net){
+         const path=g.querySelector(':scope > path:not(.ioPort)')
+         if(!path)continue
+         const m=svg.getScreenCTM().inverse().multiply(path.getScreenCTM())
+         for(const s of placeSegments(path.getAttribute('d'))){
+           const [i,j,k,h]=placeShift(s,m.e,m.f)
+           const f=Math.min(1,Math.max(0,((px-i)*(k-i)+(py-j)*(h-j))/((k-i)**2+(h-j)**2)))
+           const a=i+f*(k-i),q=j+f*(h-j),d=Math.hypot(px-a,py-q)
+           if(d<best){u=a;v=q;best=d}
+         }
+       }
+     }
+   }
+   const f=Math.min(1,((r-l)/2+2)/Math.abs(u-x),((b-t)/2+2)/Math.abs(v-y))
+   if(f<1)d+='M'+u+' '+v+'L'+(x+f*(u-x))+' '+(y+f*(v-y))
+   if(el===active)d+='M'+(l-3)+' '+(t-2)+'H'+(r+3)+'V'+(b+2)+'H'+(l-3)+'Z'
+ }
+ group.innerHTML='<path style="fill:none;stroke:#546f87;stroke-width:1.35;stroke-dasharray:1 4;stroke-linecap:round" d="'+d+'"/>'
+}
+function labelPlan(id){
+ const el=svg.querySelectorAll(placementLabels)[id.label]
+ if(!el)return
+ const body=placementBox(el),before=['dx','dy','data-offset'].map(k=>[k,el.getAttribute(k)])
+ const original=layout.bounds
+ return {body,edit(dx,dy){
+   if(id.reset){
+     for(const [k] of before)el.removeAttribute(k)
+   }else{
+     el.setAttribute('dx',Number(before[0][1])+dx)
+     el.setAttribute('dy',Number(before[1][1])+dy)
+     el.setAttribute('data-offset','')
+     extendPlacement([placeShift(body,dx,dy)])
+   }
+   leaders(placing?el:null)
+   return ()=>{
+     for(const [k,v] of before)v===null?el.removeAttribute(k):el.setAttribute(k,v)
+     layout.bounds=original;updatePlaceMap();leaders()
+   }
+ }}
+}
+function updatePlaceMap(){
+ const b=placedBounds()
+ map.setAttribute('viewBox',[b.x,b.y,b.w,b.h].join(' '))
+}
+function extendPlacement(boxes){
+ const {x,y,w,h}=placedBounds()
+ let left=x,top=y,right=x+w,bottom=y+h
+ for(const a of boxes){
+   left=Math.min(left,a[0]-50,a[2]-50);top=Math.min(top,a[1]-55,a[3]-55)
+   right=Math.max(right,a[0]+80,a[2]+80);bottom=Math.max(bottom,a[1]+55,a[3]+55)
+ }
+ layout.bounds={x:left,y:top,w:right-left,h:bottom-top}
+ updatePlaceMap()
+}
+// An open frame owns a separate wiring plane. Use its local coordinates,
+// moving its enclosing SVG group as a unit when the frame itself is dragged.
+function boardSpace(board){
+ const m=board?svg.getScreenCTM().inverse().multiply(board.getScreenCTM()):{e:0,f:0}
+ const x=Math.round(m.e),y=Math.round(m.f)
+ const bounds=el=>placeShift(placementBox(el),-x,-y)
+ const limits=board?.dataset.limit?.split(' ').map(Number)
+ const gates=board?.dataset.board==='gates'
+ const groups=board?[...board.querySelectorAll(':scope > g.net[data-net]')]:wireGroups()
+ const instances=board?[...board.querySelectorAll(gates?':scope > g.instance[data-enter]':':scope > [data-box] > .instance[data-enter],:scope > [data-box] > [data-frame] > .instance[data-enter]')]:[]
+ function gateBox(el){
+   const g=logicMode?.lookup.get(hierarchy.nodes.get(el.dataset.enter)?.flat[0]?.id)
+   const t=board.getScreenCTM().inverse().multiply(el.getScreenCTM())
+   const left=Math.round(t.e)+gateStart(g),right=Math.round(t.e)+gateEnd(g)
+   const [,a,,b]=bounds(el.querySelector('.logicBody'))
+   return [left,a,right,b]
+ }
+ return {x,y,bounds,limits,gates,groups,instances,gateBox}
+}
+function inFrame(b,limit){
+ return !limit||b[0]>=limit[0]&&b[1]>=limit[1]&&b[2]<=limit[2]&&b[3]<=limit[3]
+}
 function moveScene(id){
+ // Terminal IDs are records, distinct from any user-defined device name.
+ const marker=typeof id==='object'?id:null
  const cell=layout.positions.get(id),gate=layout.logic&&layout.cells.find(c=>c.p?.id===id)
  const blocks=[],nets=[],captions=[],pins=[],targets=[],fixed=[],carry=[],points=new Set()
- const original=layout.bounds
+ const original=layout.bounds,titles=[]
  const whole=layout.full,instance=layout.blocks
  let body,symbol,center
  const box=(x,y,u,v)=>[x,y,u,v]
- function bounds(el){
-   const a=el.getBBox(),m=svg.getScreenCTM().inverse().multiply(el.getScreenCTM())
-   return [a.x+m.e,a.y+m.f,a.x+a.width+m.e,a.y+a.height+m.f].map(Math.round)
- }
+ const origin=layout.inside&&(marker?svg.querySelectorAll('[data-contact]')[marker.index]:[...svg.querySelectorAll('.instance[data-enter]')].find(el=>el.dataset.enter===id))
+ const board=origin&&origin.closest('[data-board]')
+ if(layout.inside&&(!board||marker&&origin.parentElement.parentElement!==board))return
+ const space=board&&boardSpace(board)
+ const bounds=space?space.bounds:placementBox
  function translate(el){
    const saved=el.getAttribute('transform')
    targets.push((x,y)=>x||y?el.setAttribute('transform','translate('+x+' '+y+') '+(saved||'')):saved===null?el.removeAttribute('transform'):el.setAttribute('transform',saved))
@@ -9722,44 +9854,65 @@ function moveScene(id){
    const x=p[k],y=p[l]
    targets.push((u,v)=>{p[k]=x+u;p[l]=y+v})
  }
+ function anchor(wire,x,y,dx,dy,b){
+   body=b;center=[x,y];pins.push({wire,x,y,dx,dy,marker:true})
+ }
  if(whole){
-   if(!cell)return
+   if(!cell&&!marker)return
    for(const c of layout.cells){
      const {x,y}=c,b=box(x-29,y-29,x+(c.horizontal?29:44),y+29)
      if(c===cell){body=b;center=[x,y];shift(c)}
      else blocks.push(b)
    }
    for(const w of layout.routes){
-     if(w.port){
-       const {x,y}=w.port
-       fixed.push([x,y,w.n])
-       blocks.push(box(x+(w.role!=='out'?-90:0),y-13,x+(w.role!=='out'?0:90),y+13))
-     }
      const wire={name:w.n,symbol:w.symbol,lines:w.lines,dots:w.dots,paint:lines=>w.lines=lines}
-     if(w.pins.some(p=>p.c===cell)){
+     const chosen=marker?.net===w.n
+     if(w.port){
+       const {x,y}=w.port,dir=w.role!=='out'?1:-1
+       const span=Math.min(112,28+w.n.length*14),b=placeRect([x,y-13,x-dir*span,y+13])
+       if(chosen&&marker.port){
+         anchor(wire,x,y,dir,0,b);shift(w.port)
+       }else{fixed.push([x,y,w.n]);blocks.push(b)}
+     }
+     if(chosen||w.pins.some(p=>p.c===cell)){
        nets.push(wire)
        for(const p of w.pins){
          const {px:x,py:y}=p
          if(!Number.isFinite(x+y))return
          if(p.c!==cell){fixed.push([x,y,w.n]);continue}
          shift(p,'px','py')
-         pins.push({wire,x,y,dx:Math.sign(x-cell.x),dy:Math.sign(y-cell.y),flag:w.flags?.[w.pins.indexOf(p)],p})
+         const f=w.flags?.[w.pins.indexOf(p)]
+         pins.push({wire,x,y,dx:Math.sign(x-cell.x),dy:Math.sign(y-cell.y),flag:f?.placed?null:f,p})
        }
      }else for(const a of w.lines)carry.push({a,n:w.n})
-     for(const f of w.flags||[]){
-       const b=[f.x-14,f.y-4,f.x+14,f.y+4]
+     for(const [i,f] of (w.flags||[]).entries()){
+       const width=w.symbol.named?(f.width||40)/2:14
+       const b=[f.x-width,f.y-2,f.x+width,f.y+2]
        b[f.dy<0?1:3]+=f.dy*(w.symbol.depth+(w.symbol.named?17:0))
-       if(w.pins[w.flags.indexOf(f)]?.c!==cell)blocks.push(b)
+       if(chosen&&marker.flag===i){
+         anchor(wire,f.x,f.y,0,-f.dy,b);shift(f)
+         const prior=f.placed
+         targets.push((u,v)=>f.placed=u||v?true:prior)
+       }else if(f.placed||w.pins[i]?.c!==cell)blocks.push(b)
      }
    }
  }else{
-   const elements=[...svg.querySelectorAll(instance?'g.instance[data-enter]':'g.part[data-part]')]
+   const elements=space?space.instances:[...svg.querySelectorAll(instance?'g.instance[data-enter]':'g.part[data-part]')]
+   for(const el of board?.querySelectorAll(':scope > [data-box]')||[])if(!el.querySelector('.instance')){
+     const [w,h]=el.dataset.box.split(' ').map(Number),m=el.transform.baseVal.consolidate().matrix
+     blocks.push([m.e,m.f,m.e+w,m.f+h])
+   }
    for(const el of elements){
      const key=instance?el.dataset.enter:el.dataset.part
-     const b=bounds(instance?el.querySelector('rect'):el.querySelector('.logicBody')||el)
+     const b=instance&&el.matches('.gate')?space.gateBox(el):bounds(instance?el.querySelector('rect'):el.querySelector('.logicBody')||el)
+     if(instance)for(const label of el.querySelectorAll('text')){
+       const rect=bounds(label)
+       if(rect[0]<b[0]||rect[1]<b[1]||rect[2]>b[2]||rect[3]>b[3])
+         (key===id?titles:blocks).push(rect)
+     }
      if(key===id){
        if(!instance&&!cell)return
-       symbol=el;translate(el);body=b
+       symbol=el;translate(board&&!space.gates?el.closest('[data-box]'):el);body=b
        if(instance){
          center=[(b[0]+b[2])/2,(b[1]+b[3])/2]
          for(const p of hierarchy.nodes.get(key).flat)points.add(layout.positions.get(p.id))
@@ -9771,10 +9924,11 @@ function moveScene(id){
        }
      }else blocks.push(b)
    }
-   if(!symbol)return
+   if(!symbol&&!marker)return
+   const active=marker&&svg.querySelectorAll('[data-contact]')[marker.index]
    for(const p of points)if(p)shift(p)
    const groups=new Map()
-   for(const el of svg.querySelectorAll('g.net[data-net]')){
+   for(const el of space?space.groups:svg.querySelectorAll('g.net[data-net]')){
      const n=el.dataset.net
      if(!groups.has(n))groups.set(n,{name:n,lines:[],dots:[],sets:[]})
      const wire=groups.get(n)
@@ -9787,17 +9941,33 @@ function moveScene(id){
        wire.lines.push(...lines);wire.sets.push({paths,d,lines})
      }
      for(const dot of el.querySelectorAll(':scope > circle'))wire.dots.push([+dot.getAttribute('cx'),+dot.getAttribute('cy')])
+     const terminal=el.querySelector(':scope > [data-contact]')
+     if(terminal){
+       const [dx,dy]=terminal.dataset.contact.split(' ').map(Number),b=bounds(terminal)
+       const m=svg.getScreenCTM().inverse().multiply(terminal.getScreenCTM())
+       const x=dx?(dx>0?b[2]:b[0]):Math.round(m.e),y=dx?(b[1]+b[3])/2:Math.round(m.f)
+       if(terminal===active&&n===marker.net){
+         anchor(wire,x,y,dx,dy,b)
+         if(dx)for(const part of el.querySelectorAll(':scope > .netHit,:scope > .ioPort,:scope > text'))translate(part)
+         else translate(terminal)
+         const prior=terminal.hasAttribute('data-placed')
+         targets.push((u,v)=>terminal.toggleAttribute('data-placed',!!(u||v||prior)))
+         continue
+       }
+       if(!dx||terminal.hasAttribute('data-placed')){
+         blocks.push(b);fixed.push([x,y,n]);continue
+       }
+     }
      const label=el.querySelector(':scope > .netHit')||el.querySelector(':scope > text')
      if(label){
        const b=bounds(label),x=(b[0]+b[2])/2,y=(b[1]+b[3])/2
        const port=el.querySelector(':scope > .ioPort')
        const parts=[...el.querySelectorAll(':scope > .netHit,:scope > .ioPort,:scope > text')]
-       const moves=parts.map(p=>p.getAttribute('transform'))
-       captions.push({wire,x,y,b,port,move:(u,v)=>parts.forEach((p,i)=>u||v?p.setAttribute('transform','translate('+u+' '+v+') '+(moves[i]||'')):moves[i]===null?p.removeAttribute('transform'):p.setAttribute('transform',moves[i]))})
+       captions.push({wire,x,y,b,port,move:captionShift(parts)})
      }
    }
    const contacts=[]
-   if(!instance){
+   if(!instance&&!marker){
      const [x,y]=center
      if(symbol.matches('.gate')){
        const g=gate.p
@@ -9807,7 +9977,7 @@ function moveScene(id){
    }
    for(const wire of groups.values()){
      const [l,t,r,b]=body,seen=new Set
-     for(const line of wire.lines)for(const [x,y] of [line.slice(0,2),line.slice(2)]){
+     if(!marker)for(const line of wire.lines)for(const [x,y] of [line.slice(0,2),line.slice(2)]){
        if(seen.has(x+','+y))continue
        seen.add(x+','+y)
        const side=instance?x===l&&y>t&&y<b?[-1,0]:x===r&&y>t&&y<b?[1,0]:y===t&&x>l&&x<r?[0,-1]:y===b&&x>l&&x<r?[0,1]:null:contacts.find(a=>a[0]===x&&a[1]===y)?.slice(2)
@@ -9816,8 +9986,8 @@ function moveScene(id){
      if(pins.some(p=>p.wire===wire))nets.push(wire)
      else for(const a of wire.lines)carry.push({a,n:wire.name})
    }
-   if(!instance&&contacts.length!==pins.length)return
-   if(instance){
+   if(!instance&&!marker&&contacts.length!==pins.length)return
+   if(instance&&!marker){
      const expected=[...hierarchy.nodes.get(id).binding.values()].filter(n=>!/^(VDD!?|VCC!?|VPWR|VSS!?|GND!?|VGND|0)$/.test(n))
      if(expected.sort().join('\n')!==pins.map(p=>p.wire.name).sort().join('\n'))return
    }
@@ -9829,12 +9999,12 @@ function moveScene(id){
    const a=el.getBBox(),m=el.transform.baseVal.consolidate()?.matrix
    return Math.abs(a.x+a.width/2+(m?.e||0)-cx0)<1&&Math.abs(a.y+a.height/2+(m?.f||0)-cy0)<1
  })
- if(mini)translate(mini)
- return {id,body,pins,nets,targets,carry,blocks,fixed,captions,original,center}
+ if(mini&&!marker&&!space?.limits)translate(mini)
+ return {id,body,pins,nets,targets,carry,blocks,fixed,captions,original,center,titles,space}
 }
 function placePlan(scene){
  const {pins,nets,targets,carry,blocks,fixed,captions}=scene
- const branches=[],marked=[],exports=[]
+ const branches=[],marked=[],exports=[...scene.titles]
  const joins=(a,x,y)=>x>=Math.min(a[0],a[2])&&x<=Math.max(a[0],a[2])&&y>=Math.min(a[1],a[3])&&y<=Math.max(a[1],a[3])&&(a[0]===a[2]||a[1]===a[3])
  for(const wire of nets){
    const {lines,dots,name}=wire
@@ -9848,7 +10018,6 @@ function placePlan(scene){
    }
    for(const [x,y] of dots)mark(x,y)
    for(const [x,y,u,v] of lines){
-     if(rc&&!layout.logic&&Math.abs(x-u)===8&&y===v)continue
      mark(x,y);mark(u,v)
    }
    function range(table,pos,start,end){
@@ -9863,9 +10032,6 @@ function placePlan(scene){
    // Split at real taps only. A perpendicular wire crossing has no junction.
    for(const a of lines){
      const [x,y,u,v]=a
-     if(rc&&!layout.logic&&Math.abs(x-u)===8&&y===v){
-       pieces.push({a,raw:a});continue
-     }
      const extra=x===u?range(xs,x,y,v).map(b=>[x,b]):y===v?range(ys,y,x,u).map(b=>[b,y]):[]
      extra.push([x,y],[u,v])
      extra.sort(([i,j],[k,l])=>(i-k)*(u-x)+(j-l)*(v-y))
@@ -9907,7 +10073,7 @@ function placePlan(scene){
          targets.push((u,v)=>f[a]=value+(a==='x'?u:v))
        }
        branch.local=true
-     }else if(wire.sets&&adj(x,y).length===1){
+     }else if(!pin.marker&&wire.sets&&adj(x,y).length===1){
        const end=captions.find(c=>c.wire===wire&&(c.port||layout.mini&&trail.length===1&&Math.hypot(x-pin.x,y-pin.y)<42)&&Math.abs(c.x-x)<55&&Math.abs(c.y-y)<23)
        if(end){end.local=true;targets.push(end.move);branch.local=true;exports.push(end.b)}
      }
@@ -9916,7 +10082,7 @@ function placePlan(scene){
    wire.kept=pieces.filter(s=>!reserved.has(s))
    for(const {a} of wire.kept)carry.push({a,n:name})
    for(const c of captions.filter(c=>c.wire===wire&&!c.local&&!c.port)){
-     const branch=branches.find(b=>!b.local&&b.pin.wire===wire&&b.trail.some(({a})=>joins(a,c.x,a[1])&&a[1]===a[3]&&Math.abs(c.y-a[1])<=20))
+     const branch=branches.find(b=>!b.local&&b.pin.wire===wire&&b.trail.some(({a})=>a[1]===a[3]?joins(a,c.x,a[1])&&Math.abs(c.y-a[1])<=20:joins(a,a[0],c.y)&&Math.abs(c.x-a[0])<=48))
      if(branch){branch.labels.push(c);c.internal=true}
    }
    if(wire.sets){
@@ -9962,7 +10128,8 @@ function placeRoute(b,x,y,boxes,strokes){
      pts.push(p)
    }
    if(pts.length<2)return
-   if((pts[1][0]-x)*dx+(pts[1][1]-y)*dy<8||(pts.at(-2)[0]-u)*ux+(pts.at(-2)[1]-v)*uy<8)return
+   const stub=b.pin.marker?5:8
+   if((pts[1][0]-x)*dx+(pts[1][1]-y)*dy<stub||(pts.at(-2)[0]-u)*ux+(pts.at(-2)[1]-v)*uy<stub)return
    let cost=28*(pts.length-2)
    const result=[]
    for(let i=1;i<pts.length;i++){
@@ -9997,6 +10164,23 @@ function placeRoute(b,x,y,boxes,strokes){
    test([mx+offset,y],[mx+offset,v]);test([x,my+offset],[u,my+offset])
  }
  if(!answer||best>Math.abs(x-u)+Math.abs(y-v)+100){
+   if(layout.blocks&&dx&&ux){
+     // A reverse connection needs space beyond BOTH outward-facing pins.
+     // Find a horizontal passage between occupied rows before wrapping outside.
+     const tracks=[my]
+     for(const r of boxes){
+       if(r[0]>Math.max(x,u)+150||r[2]<Math.min(x,u)-150)continue
+       for(const v0 of [r[1]-18,r[3]+18])if(v0>Math.min(y,v)&&v0<Math.max(y,v))tracks.push(v0)
+     }
+     const lanes=[14,40,108,136]
+     for(const i of lanes)for(const j of lanes){
+       const a=x+dx*i,b=u+ux*j
+       for(const q of [...new Set(tracks)].slice(0,22))test([a,y],[a,q],[b,q],[b,v])
+       for(const gap of [34,100,150]){
+         for(const q of [Math.min(y,v)-gap,Math.max(y,v)+gap])test([a,y],[a,q],[b,q],[b,v])
+       }
+     }
+   }
    for(const len of [14,26,44,64]){
      const a=[x+dx*len,y+dy*len],f=[u+ux*len,v+uy*len]
      test(a,[a[0],f[1]],f);test(a,[f[0],a[1]],f)
@@ -10008,14 +10192,42 @@ function placeRoute(b,x,y,boxes,strokes){
  }
  return answer
 }
+// Keep automatic caption positions current underneath manual offsets.
+// A per-label reset can then reveal the same result as an untouched label.
+function captionShift(parts){
+ const prior=parts.map(p=>[p,p.getAttribute('transform'),p.hasAttribute('data-offset'),+p.getAttribute('dx'),+p.getAttribute('dy')])
+ return (u,v)=>{
+   for(const [p,transform,manual,x,y] of prior){
+     if(u||v)p.setAttribute('transform','translate('+u+' '+v+') '+(transform||''))
+     else if(transform===null)p.removeAttribute('transform')
+     else p.setAttribute('transform',transform)
+     if(manual){p.setAttribute('dx',x-u);p.setAttribute('dy',y-v)}
+   }
+ }
+}
+function captionSpot(c,route,boxes,strokes){
+ const spans=route.slice().sort((a,b)=>score(b)-score(a))
+ function score([x,y,u,v]){return (y===v?80:0)+Math.abs(x-u)+Math.abs(y-v)}
+ const w=Math.min((c.b[2]-c.b[0])/2,c.wire.name.length*6+2)
+ for(const a of spans)for(const ratio of [.5,.33,.67,.2,.8,.1,.9])for(const side of [-1,1]){
+   const vertical=a[0]===a[2]
+   const x=Math.round(a[0]+(a[2]-a[0])*ratio)+(vertical?side*(w+8):0)
+   const y=Math.round(a[1]+(a[3]-a[1])*ratio)+(vertical?0:side*16)
+   const rect=[x-w,y-11,x+w,y+11]
+   if(boxes.some(box=>placeNear(rect,box,4))||strokes.some(s=>placeNear(rect,s.r,3)))continue
+   return [c,x-c.x,y-c.y,rect]
+ }
+}
 function movePreview(plan,dx,dy){
+ if(plan.edit)return plan.edit(dx,dy)
  const {body,targets,marked,branches,blocks,carry,exports,original}=plan
  const moved=placeShift(body,dx,dy)
  const strokes=carry.map(s=>({...s,r:placeRect(s.a)}))
  const boxes=[moved,...blocks]
  const local=exports.map(b=>placeShift(b,dx,dy))
  const collision=b=>blocks.some(a=>placeNear(a,b,8))||strokes.some(s=>placeNear(s.r,b,5))
- if(collision(moved)||local.some(collision))return
+ const limit=plan.space?.limits
+ if(!inFrame(moved,limit)||local.some(a=>!inFrame(a,limit))||collision(moved)||local.some(collision))return
  for(const b of branches)if(b.local){
    b.route=b.trail.map(s=>Object.assign(placeShift(s.a,dx,dy),s.raw.implicit?{implicit:true}:{}))
    for(const a of b.route){
@@ -10034,32 +10246,16 @@ function movePreview(plan,dx,dy){
  for(const b of branches)if(!b.local){
    const {pin:p}=b
    const route=placeRoute(b,p.x+dx,p.y+dy,boxes,strokes)
-   if(!route)return
+   if(!route||route.some(s=>!inFrame(placeRect(s),limit)))return
+   if(b.trail.every(s=>s.raw.implicit))for(const a of route)a.implicit=true
    b.route=route
    for(const a of route)strokes.push({n:p.wire.name,r:placeRect(a),a})
  }
  const labels=[]
  for(const b of branches)for(const c of b.labels){
-   const spans=b.route.filter(a=>a[1]===a[3]).sort((a,b)=>Math.abs(b[2]-b[0])-Math.abs(a[2]-a[0]))
-   const a=spans[0]||b.route[0]
-   let chosen
-   sides:for(const side of [-1,1])for(const ratio of [.5,.33,.67]){
-     const u=Math.round(a[0]+(a[2]-a[0])*ratio)-c.x
-     const v=Math.round(a[1]+(a[3]-a[1])*ratio)+side*16-c.y
-     const rect=placeShift(c.b,u,v)
-     const w=Math.min((rect[2]-rect[0])/2,c.wire.name.length*5)
-     rect[0]=c.x+u-w;rect[2]=c.x+u+w
-     if(boxes.some(box=>placeNear(rect,box,1))||strokes.some(s=>s.n!==c.wire.name&&placeNear(rect,s.r,2)))continue
-     chosen=[c,u,v,rect];break sides
-   }
+   const chosen=captionSpot(c,b.route,boxes,strokes)
    if(!chosen)return
    boxes.push(chosen[3]);labels.push(chosen)
- }
- const {x,y,w,h}=original||{x:0,y:0,w:layout.w,h:layout.h}
- let left=x,top=y,right=x+w,bottom=y+h
- for(const a of [moved,...local,...branches.flatMap(b=>b.route)]){
-   left=Math.min(left,a[0]-50,a[2]-50);top=Math.min(top,a[1]-55,a[3]-55)
-   right=Math.max(right,a[0]+80,a[2]+80);bottom=Math.max(bottom,a[1]+55,a[3]+55)
  }
  const manual=[]
  for(const b of branches)if(b.pin.p&&!b.local){
@@ -10085,24 +10281,211 @@ function movePreview(plan,dx,dy){
    for(const [c,u,v] of labels)c.move(live?u:0,live?v:0)
    for(const [pin,prior,value] of manual)pin.manual=live?value:prior
    if(oldSegments)layout.segments=live?strokes.map(s=>[s.n,...(s.a||s.r)]):oldSegments
-   layout.bounds=live?{x:left,y:top,w:right-left,h:bottom-top}:original
-   const b=placedBounds()
-   map.setAttribute('viewBox',[b.x,b.y,b.w,b.h].join(' '))
+   if(live&&!limit)extendPlacement([moved,...local,...branches.flatMap(b=>b.route)])
+   else{layout.bounds=original;updatePlaceMap()}
+   leaders()
  }
  apply(true)
  return ()=>apply(false)
 }
+// Work on the displayed net only. A crossing without a dot never becomes
+// an editable junction. Keep all pin endpoints and other taps fixed.
+const editPaths=':scope > path:not(.ioPort)'
+const wireGroups=()=>[...svg.querySelectorAll('g.net[data-net]')]
+function wirePlan(id){
+ const host=wireGroups()[id.wire]
+ if(!host||host.dataset.net!==id.net)return
+ const board=layout.inside&&host.closest('[data-board]')
+ if(layout.inside&&(!board||host.parentElement!==board))return
+ const space=boardSpace(board),groups=space.groups
+ const original=layout.bounds,net=id.net
+ const paths=[],dots=[],lines=[],fixed=[],boxes=[],diagonals=[]
+ const same=(a,b)=>a[0]===b[0]&&a[1]===b[1]
+ const length=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])
+ const on=(p,[x,y,u,v])=>length(p,[x,y])+length(p,[u,v])===Math.abs(x-u)+Math.abs(y-v)
+ const dot=host.querySelector(':scope > circle')
+ const point=el=>[+el.getAttribute('cx'),+el.getAttribute('cy')]
+ const anchor=dot?point(dot):[id.x-space.x,id.y-space.y]
+ for(const g of groups){
+   const sameNet=g.dataset.net===net
+   for(const el of g.querySelectorAll(':scope > circle')){
+     const [x,y]=point(el)
+     if(sameNet)dots.push([x,y])
+     else boxes.push([x-4,y-4,x+4,y+4])
+   }
+   if(g.querySelector('.ioPort')||!sameNet&&g.querySelector('.netHit'))boxes.push(space.bounds(g.querySelector('.netHit')))
+   const set=[...g.querySelectorAll(editPaths)]
+   if(!set.length)continue
+   const d=set[0].getAttribute('d')
+   if(set.some(el=>el.getAttribute('d')!==d))return
+   const edges=[]
+   for(const a of placeSegments(d)){
+     const e=edges.at(-1)
+     if(e&&e[2]===a[0]&&e[3]===a[1]&&(e[0]===e[2]&&a[0]===a[2]||e[1]===e[3]&&a[1]===a[3])){
+       e[2]=a[2];e[3]=a[3]
+     }else edges.push(a)
+   }
+   if(sameNet)paths.push({g,set,d,edges})
+   else fixed.push(...edges)
+ }
+ if(board){
+   for(const el of space.instances)boxes.push(el.matches('.gate')?space.gateBox(el):space.bounds(el.querySelector('rect')))
+ }else for(const rect of svg.querySelectorAll('.instance rect,.instance text'))boxes.push(placementBox(rect))
+ let selected,best=10
+ for(const owner of paths){
+   for(const a of owner.edges){
+     const [x,y,u,v]=a
+     if(x!==u&&y!==v){diagonals.push(a);continue}
+     const pts=[[x,y],[u,v],...dots.filter(p=>on(p,a))]
+     pts.sort((a,b)=>length(a,[x,y])-length(b,[x,y]))
+     for(let i=1;i<pts.length;i++){
+       const p=pts[i-1],q=pts[i]
+       if(same(p,q))continue
+       const line={owner,p,q,axis:Number(x===u)}
+       lines.push(line)
+       const distance=(length(p,anchor)+length(q,anchor)-length(p,q))/2
+       if(owner.g===host&&distance<best){best=distance;selected=line}
+     }
+   }
+ }
+ const affected=new Set,arms=[]
+ function arm(edge,start,end){
+   affected.add(edge)
+   const near=lines.filter(l=>l!==edge&&(same(l.p,end)||same(l.q,end)))
+   // A perpendicular elbow can slide along its adjoining leg.
+   const elbow=near.length===1&&near[0].axis!==edge.axis&&!dots.some(p=>same(p,end))?near[0]:null
+   if(elbow)affected.add(elbow)
+   const far=elbow&&(same(elbow.p,end)?elbow.q:elbow.p)
+   const flat=far&&lines.some(l=>l!==edge&&l.axis===edge.axis&&(same(l.p,far)||same(l.q,far)))
+   arms.push({edge,start,end,far,flat})
+ }
+ if(dot){
+   for(const edge of lines){
+     if(same(edge.p,anchor))arm(edge,edge.p,edge.q)
+     if(same(edge.q,anchor))arm(edge,edge.q,edge.p)
+   }
+   if(arms.length<3)return
+ }else{
+   if(!selected)return
+   arm(selected,selected.p,selected.q);arm(selected,selected.q,selected.p)
+ }
+ const labelMoves=[]
+ if(selected){
+   for(const g of groups)if(g.dataset.net===net&&!g.querySelector('.ioPort')){
+     const label=g.querySelector('.netHit')
+     if(!label)continue
+     const [l,t,r,b]=space.bounds(label),p=[(l+r)/2,(t+b)/2]
+     if(length(p,selected.p)+length(p,selected.q)-length(selected.p,selected.q)<=40)
+       labelMoves.push({x:p[0],y:p[1],wire:{name:net},b:[l,t,r,b],move:captionShift([...g.querySelectorAll('.netHit,text')])})
+   }
+ }
+ const keep=lines.filter(l=>!affected.has(l)).map(l=>l.p.concat(l.q)).concat(diagonals)
+ const body=placeShift([anchor[0]-6,anchor[1]-6,anchor[0]+6,anchor[1]+6],space.x,space.y)
+ function edit(dx,dy){
+   if(!dot){if(selected.axis)dy=0;else dx=0}
+   if(!dx&&!dy)return
+   const at=[anchor[0]+dx,anchor[1]+dy],changes=[],ends=[]
+   const add=(p,q)=>{if(!same(p,q))changes.push(p.concat(q))}
+   for(const {start,end,edge,far,flat} of arms){
+     const i=edge.axis,j=1-i,sign=Math.sign(end[i]-start[i])
+     const to=end.slice()
+     to[j]+=j?dy:dx
+     if(far){
+       if(!(flat&&same(far,to))&&((far[j]-end[j])*(far[j]-to[j])<=0||length(far,to)<6))return
+       add(far,to)
+     }
+     if(dot){
+       const span=(end[i]-at[i])*sign
+       if(span<6)return
+       if(far||to[j]===end[j])add(at,to)
+       else{
+         if(span<12)return
+         const p=at.slice(),q=end.slice()
+         p[i]=q[i]=(at[i]+end[i])/2
+         add(at,p);add(p,q);add(q,end)
+       }
+     }else{
+       if(!far){
+         const step=Math.min(18,Math.floor(length(start,end)/3))
+         if(step<5)return
+         to[i]-=sign*step
+         const p=end.slice();p[i]=to[i]
+         add(end,p);add(p,to)
+       }
+       ends.push(to)
+     }
+   }
+   if(!dot)add(...ends)
+   // Existing gaps must stay distinguishable from real joins.
+   function conflict(a,b,related){
+     const r=placeRect(a),s=placeRect(b)
+     if(!placeNear(r,s,5))return false
+     const vert=r[0]===r[2]
+     if(b[0]!==b[2]&&b[1]!==b[3]){
+       if(related&&[a.slice(0,2),a.slice(2)].some(p=>same(p,b)||same(p,b.slice(2))))return false
+       const t=(r[+!vert]-b[+!vert])/(b[2+Number(!vert)]-b[+!vert])
+       const p=b[+vert]+t*(b[2+Number(vert)]-b[+vert])
+       return p>=r[+vert]-5&&p<=r[2+Number(vert)]+5
+     }
+     if(related&&[a.slice(0,2),a.slice(2)].some(p=>same(p,b)||same(p,b.slice(2)))){
+       if(vert!==(s[0]===s[2]))return false
+       const axis=+vert
+       return Math.min(r[axis+2],s[axis+2])>Math.max(r[axis],s[axis])
+     }
+     if(related||vert===(s[0]===s[2]))return true
+     const h=vert?s:r,v=vert?r:s
+     return Math.min(v[0]-h[0],h[2]-v[0],h[1]-v[1],v[3]-h[1])<8
+   }
+   for(const [i,a] of changes.entries()){
+     const r=placeRect(a)
+     if(!inFrame(r,space.limits)||boxes.some(b=>placeNear(r,b,4)&&(![a.slice(0,2),a.slice(2)].some(p=>onEdge(p,b))||placeNear(r,b,0))))return
+     if(fixed.some(b=>conflict(a,b,false))||keep.some(b=>conflict(a,b,true))||changes.slice(0,i).some(b=>conflict(a,b,true)))return
+   }
+   function onEdge([x,y],[l,t,r,b]){
+     return (x===l||x===r)&&y>=t&&y<=b||(y===t||y===b)&&x>=l&&x<=r
+   }
+   const owner=arms[0].edge.owner
+   const labels=[],occupied=boxes.slice()
+   for(const c of labelMoves){
+     const best=captionSpot(c,changes,occupied,[...keep,...changes,...fixed].map(placeRect).map(r=>({r})))
+     if(!best)return
+     labels.push(best);occupied.push(best[3])
+   }
+   const apply=live=>{
+     for(const path of paths){
+       const rest=lines.filter(l=>l.owner===path&&!affected.has(l)).map(l=>l.p.concat(l.q))
+       const diagonal=path.edges.filter(([x,y,u,v])=>x!==u&&y!==v)
+       const d=live?rest.concat(diagonal,path===owner?changes:[]).map(([x,y,u,v])=>'M'+x+' '+y+'L'+u+' '+v).join(''):path.d
+       for(const el of path.set)el.setAttribute('d',d)
+     }
+     if(dot){dot.setAttribute('cx',live?at[0]:anchor[0]);dot.setAttribute('cy',live?at[1]:anchor[1])}
+     for(const [c,x,y] of labels)c.move(live?x:0,live?y:0)
+     if(live&&!space.limits)extendPlacement(changes)
+     else{layout.bounds=original;updatePlaceMap()}
+     leaders()
+   }
+   apply(true)
+   return ()=>apply(false)
+ }
+ const snaps=arms.filter(a=>a.flat).map(({edge,far,end})=>{
+   const j=1-edge.axis
+   return [j,far[j]-end[j]]
+ })
+ return {body,edit,snaps}
+}
 function placementFor(id){
+ if(id?.wire!==undefined)return wirePlan(id)
+ if(id?.label!==undefined)return labelPlan(id)
  const scene=moveScene(id)
  return scene&&placePlan(scene)
 }
 function restoreMoves(){
  if(placing?.layout===layout&&layout.moves)return
  if(layout.moves&&layout.surface===svg.firstChild&&layout.mapSurface===map.firstChild&&layout.activeToggle===$('#dragToggle').disabled)return
- const enabled=!layout.inside&&!large&&!!(layout.full||layout.blocks||layout.logic||rc)
+ const enabled=!large&&!!(layout.full||layout.blocks||layout.logic||rc)
  const toggle=$('#dragToggle')
  layout.activeToggle=toggle.disabled=!enabled
- toggle.title=enabled?'Drag a symbol to reposition it. Ctrl+Z undoes a move. Right-click for Reset.':layout.inside?'Collapse all frames to reposition blocks.':'Open Flat circuit to reposition devices.'
+ toggle.title=enabled?(layout.blocks?'Drag a block, name, port, wire or junction. Right-click a moved name to reset it.':'Drag a component, port or supply to reposition it.')+' Ctrl+Z undoes a move.':'Open Flat circuit to reposition devices.'
  if(layout.moves)while(layout.moves.length)layout.moves.pop()()
  layout.moves=[];layout.surface=svg.firstChild;layout.mapSurface=map.firstChild
  if(!enabled)return
@@ -10138,6 +10521,23 @@ $('#dragToggle').onclick=e=>{
 function beginPlacement(e){
  if(e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||!$('#dragToggle').matches('[aria-pressed=true]:enabled'))return false
  let hit=schematicTarget(e)
+ if(layout.blocks&&e.target.matches(placementLabels))hit=['part',{label:[...svg.querySelectorAll(placementLabels)].indexOf(e.target)}]
+ if(hit?.[0]==='net'){
+   let id
+   if(layout.full){
+     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+     id=terminalAt(layout,p.x,p.y)
+   }else{
+     const el=e.target.closest('[data-contact]')||e.target.closest('.net')?.querySelector(':scope > .netHit[data-contact]')
+     if(el)id={net:hit[1],index:[...svg.querySelectorAll('[data-contact]')].indexOf(el)}
+   }
+   if(!id&&layout.blocks&&e.target.matches('path,circle')){
+     const g=e.target.closest('.net')
+     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+     if(g)id={net:hit[1],wire:wireGroups().indexOf(g),x:p.x,y:p.y}
+   }
+   if(id)hit=['part',id]
+ }
  if(!hit&&rc&&!layout.full&&!layout.logic){
    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
    for(const [id,c] of layout.positions){
@@ -10147,6 +10547,43 @@ function beginPlacement(e){
  if(!hit||!['part','instance'].includes(hit[0]))return false
  placing={id:hit[1],layout,pointer:e.pointerId,x:e.clientX,y:e.clientY,z,footer:$('footer span').textContent}
  return true
+}
+// A snap is a suggestion from this branch's own fixed endpoint. Keep the
+// threshold in CSS pixels and prefer two aligned axes over one. Never commit
+// a snap whose route still contains a detour or intersects another item.
+function tryPlacement(a,dx,dy){
+ const axes=[new Map(),new Map()]
+ function offer(i,value,branch){
+   const delta=Math.abs(value-(i?dy:dx))*a.z
+   if(delta>8||!delta)return
+   if(!axes[i].has(value))axes[i].set(value,{value,delta,branches:[]})
+   axes[i].get(value).branches.push(branch)
+ }
+ for(const b of a.plan.branches||[]){
+   const p=b.pin
+   if(b.local)continue
+   if(p.dx&&p.dx===-b.ux&&p.dx*(b.x-p.x-dx)>=8)offer(1,b.y-p.y,b)
+   if(p.dy&&p.dy===-b.uy&&p.dy*(b.y-p.y-dy)>=8)offer(0,b.x-p.x,b)
+ }
+ for(const [axis,value] of a.plan.snaps||[])offer(axis,value,null)
+ const [xs,ys]=axes.map(m=>[...m.values()].sort((a,b)=>b.branches.length-a.branches.length||a.delta-b.delta).slice(0,2))
+ const options=[]
+ for(const x of xs)for(const y of ys)options.push([x,y])
+ for(const x of xs)options.push([x,null])
+ for(const y of ys)options.push([null,y])
+ options.push([null,null])
+ a.aligned=false
+ for(const [x,y] of options){
+   const u=x?.value??dx,v=y?.value??dy
+   const undo=movePreview(a.plan,u,v)
+   if(!undo)continue
+   if([x,y].some(candidate=>candidate&&!candidate.branches.some(b=>!b||b.route?.length===1))){
+     undo();continue
+   }
+   a.dx=u;a.dy=v;a.undo=undo;a.aligned=!!(x||y)
+   return
+ }
+ a.dx=dx;a.dy=dy;a.undo=null
 }
 function followPlacement(e){
  const a=placing
@@ -10160,13 +10597,13 @@ function followPlacement(e){
  }
  if(!a.plan){$('footer span').textContent='This symbol uses a fixed drawing. Try Flat circuit.';return}
  const dx=Math.abs(u)<5?0:Math.round(u/z),dy=Math.abs(v)<5?0:Math.round(v/z)
- if(dx===a.dx&&dy===a.dy)return
- a.dx=dx;a.dy=dy
+ if(dx===a.requestX&&dy===a.requestY)return
+ a.requestX=dx;a.requestY=dy
  a.undo?.()
- a.undo=movePreview(a.plan,dx,dy)
+ tryPlacement(a,dx,dy)
  svg.style.cursor=a.undo?'grabbing':'not-allowed'
  if(!a.undo){
-   const [l,t,r,b]=placeShift(a.plan.body,dx,dy)
+   const [l,t,r,b]=placeShift(a.plan.body,dx+(a.plan.space?.x||0),dy+(a.plan.space?.y||0))
    if(!a.ghost){
      a.ghost=document.createElementNS(svg.namespaceURI,'rect')
      a.ghost.style.cssText='pointer-events:none;fill:#c1461114;stroke:#b33712;stroke-width:2;stroke-dasharray:5 4'
@@ -10174,7 +10611,7 @@ function followPlacement(e){
    for(const [attr,value] of Object.entries({x:l,y:t,width:r-l,height:b-t}))a.ghost.setAttribute(attr,value)
    if(!a.ghost.isConnected)svg.append(a.ghost)
  }else a.ghost?.remove()
- $('footer span').textContent=a.undo?'Release to place. Esc cancels. Right-click for Undo.':'Blocked placement. Move clear of wires and symbols.'
+ $('footer span').textContent=a.undo?(a.aligned?'Aligned. ':'')+'Release to place. Esc cancels. Right-click for Undo.':'Blocked placement. Move clear of wires and symbols.'
  draw()
 }
 function endPlacement(e){
@@ -10187,10 +10624,11 @@ function endPlacement(e){
  $('footer span').textContent=a.footer
  if(layout!==a.layout)return
  const r=svg.getBoundingClientRect()
- if(a.undo&&e?.type==='pointerup'&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
+ if(a.undo&&(a.dx||a.dy)&&e?.type==='pointerup'&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
    layout.moves.push(a.undo)
    movedPlacement().push([a.id,a.dx,a.dy])
  }else a.undo?.()
+ if(a.id?.label!==undefined)leaders()
  draw()
 }
 window.addEventListener('blur',()=>endPlacement())
@@ -10482,7 +10920,15 @@ $('#returnFlat').onclick=()=>{
   stage.focus({preventScroll:true})
  }
  const inside=$('#insideAction')
- function openMenu(x,y,path){
+ function openMenu(x,y,path,label){
+  const reset=$('#resetLabel')
+  reset.hidden=!label
+  reset.onclick=label?()=>{
+    const id={label:[...svg.querySelectorAll(placementLabels)].indexOf(label),reset:true}
+    const plan=labelPlan(id)
+    if(!plan)return
+    layout.moves.push(plan.edit(0,0));movedPlacement().push([id,0,0]);draw()
+  }:null
   $('#undoPlace').hidden=$('#resetPlace').hidden=!layout.moves?.length
   const target=blockMode&&hierarchy?.nodes.get(path)
   const node=target&&(target.parent===scope||unfolded.get(scope)?.has(target.parent))?target:null
@@ -10505,7 +10951,7 @@ $('#returnFlat').onclick=()=>{
  stage.oncontextmenu=e=>{
   e.preventDefault()
   const el=e.target.closest("[data-enter],[data-frame]")
-  openMenu(e.clientX,e.clientY,el?.dataset.enter||el?.dataset.frame)
+  openMenu(e.clientX,e.clientY,el?.dataset.enter||el?.dataset.frame,e.target.closest('text[data-offset]'))
  }
  stage.onkeydown=e=>{
   if(e.key!=='ContextMenu'&&!(e.shiftKey&&e.key==='F10'))return
